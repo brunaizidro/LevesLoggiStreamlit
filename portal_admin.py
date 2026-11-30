@@ -2506,6 +2506,50 @@ def _configuracoes() -> None:
                 (st.success if r.get("ok") else st.error)(f"Login — porta {r.get('porta')} ({r.get('modo')}): {r.get('detalhe')}")
 
 
+def _meus_chamados(user: dict) -> None:
+    """Para a Leve: os chamados abertos pela própria base e se já foram respondidos."""
+    base = _minha_base()
+    try:
+        df = pd.DataFrame(dados.ler_chamados())
+    except Exception:  # noqa: BLE001 — sem a aba, a tela de ajuda continua funcionando
+        return
+    st.write("")
+    with st.container(key="ad-box-aj-meus"):
+        if df.empty:
+            v = df
+        else:
+            for c in ("respondido_em", "base", "email"):
+                if c not in df.columns:
+                    df[c] = ""
+            alvo = dp._normalizar(base)
+            mail = str(user.get("email", "") or "").strip().lower()
+            # da própria base; chamados sem base só entram se vieram do e-mail cadastrado do usuário
+            eh_minha = (df["base"].map(dp._normalizar) == alvo) | (
+                (df["base"].astype(str).str.strip() == "") & bool(mail)
+                & (df["email"].astype(str).str.strip().str.lower() == mail))
+            v = df[eh_minha].copy()
+            v["dt"] = pd.to_datetime(v["data"], errors="coerce")
+            v["dt_resp"] = pd.to_datetime(v["respondido_em"], errors="coerce")
+            v = v.dropna(subset=["dt"]).sort_values("dt", ascending=False)
+        aguard = int(v["dt_resp"].isna().sum()) if not v.empty else 0
+        _md(f"<div class='ad-tit'>Meus chamados<span>{_fmt(len(v))} chamado(s)"
+            + (f" · {_fmt(aguard)} aguardando resposta" if aguard else "") + "</span></div>")
+        if v.empty:
+            _md("<div class='ad-vazio'>Você ainda não abriu nenhum chamado. Quando abrir, ele aparece aqui com a situação.</div>")
+            return
+        linhas = "".join(
+            f"<tr><td class='n'>{_e(r['numero'])}</td><td class='d'>{r['dt']:%d/%m/%Y %H:%M}</td>"
+            f"<td class='m' title='{_e(r['mensagem'])}'>{_e(r['mensagem'])}</td>"
+            + (f"<td class='c'><span class='ch-sel sim'>Respondido em {r['dt_resp']:%d/%m, %H:%M}</span></td>"
+               if pd.notna(r["dt_resp"]) else "<td class='c'><span class='ch-sel nao'>Aguardando resposta</span></td>")
+            + "</tr>"
+            for _, r in v.head(20).iterrows())
+        _md("<table class='ch-t'><colgroup><col style='width:110px'><col style='width:140px'><col>"
+            "<col style='width:230px'></colgroup><thead><tr><th>Chamado</th><th>Aberto em</th><th>Mensagem</th>"
+            f"<th class='c'>Situação</th></tr></thead><tbody>{linhas}</tbody></table>")
+        st.caption("A resposta chega no seu e-mail. Se o chamado aparece como respondido, confira a sua caixa de entrada.")
+
+
 def _ajuda(user: dict) -> None:
     _titulo_grande("Manual e ajuda", "Abra um chamado com o suporte ou consulte o manual do portal.")
     c1, c2 = st.columns([1.7, 1], gap="medium")
@@ -2519,6 +2563,8 @@ def _ajuda(user: dict) -> None:
             "<div class='aj-passo'><span>1</span><div><b>Descreva o problema</b>O que você estava fazendo e o que apareceu na tela.</div></div>"
             "<div class='aj-passo'><span>2</span><div><b>Anexe imagens</b>Até 3 prints (PNG ou JPG, até 5 MB cada).</div></div>"
             "<div class='aj-passo'><span>3</span><div><b>Aguarde o retorno</b>Respondemos por e-mail em até <b class='az'>24 horas</b>, somente em dias úteis.</div></div>")
+    if _minha_base() is not None:
+        _meus_chamados(user)
     st.write("")
     with st.container(key="ad-box-man"):
         a, b, _ = st.columns([2.4, 1.3, 2.7], vertical_alignment="center")
