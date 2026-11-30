@@ -1687,24 +1687,11 @@ def _envios() -> None:
         elif not da.empty or tot.sum() > 0:
             delta_txt = f"sem envios em {nome_ant} no mesmo período"
 
-    # Último envio dentro dos filtros
-    com_envio = v[v["total"] > 0]
-    if not com_envio.empty:
-        ult_dia = max(com_envio["dia"])
-        ult = com_envio[com_envio["dia"] == ult_dia].groupby("tipo")["total"].sum()
-        ult_val = pd.Timestamp(ult_dia).strftime("%d/%m")
-        ult_sub = " · ".join(f"{_fmt(ult.get(t, 0))} {NOME[t].lower()}" for t in tipos if t != "PALLET" and ult.get(t, 0))
-    else:
-        ult_val, ult_sub = "—", "sem envios no período"
-
-    gay = tot.get("GAYLORD", 0)
-    pal = tot.get("PALLET", 0)
     cards = [
         (_fmt(tot.sum()), "TOTAL DE INSUMOS", f"em {n_dias} dia(s) com envio", delta_txt),
         (_fmt(tot.get("SACA", 0)), "SACAS", f"{_fmt(tot.get('SACA', 0) / n_dias if n_dias else 0)} por dia, em média", ""),
-        (_fmt(gay if gay else pal), "GAYLORDS E PALLETS" if gay and pal else ("GAYLORDS" if gay else "PALLETS"),
-         f"+ {_fmt(pal)} pallets (1 por gaylord)" if gay and pal else "no período", ""),
-        (ult_val, "ÚLTIMO ENVIO", ult_sub, ""),
+        (_fmt(tot.get("GAYLORD", 0)), "GAYLORDS", f"{_fmt(tot.get('GAYLORD', 0) / n_dias if n_dias else 0)} por dia, em média", ""),
+        (_fmt(tot.get("PALLET", 0)), "PALLETS", "1 para cada gaylord enviado", ""),
     ]
     k = st.columns(4, gap="medium")
     for i, (col, (valor, rotulo, sub, dlt)) in enumerate(zip(k, cards)):
