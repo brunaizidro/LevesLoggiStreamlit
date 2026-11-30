@@ -42,6 +42,7 @@ MENU = [
     ("Gestão", [
         ("Pendências", ":material/pending_actions:"),
         ("Cobranças", ":material/receipt_long:"),
+        ("Chamados", ":material/support_agent:"),
         ("Bases e usuários", ":material/store:"),
         ("Configurações", ":material/settings:"),
     ]),
@@ -148,6 +149,20 @@ _CSS = """
 .st-key-ad-env-limpar button:hover{background:#d6e7ff!important}
 .ad-big.ad-big-destaque{background:#eef5ff;border-color:#d7e6ff;border-top-color:var(--azul)}
 .ad-big.ad-big-destaque .v{color:#0050c8}
+.ch-pills{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:4px 0 6px}
+.ch-pill{background:#f1f5fb;border-radius:999px;padding:8px 16px;font-size:13.5px;font-weight:600;color:#4a5a75}
+.ch-pill b{font-weight:800;color:#14213d;font-size:15px;margin-left:4px}.ch-pill.az{background:#eaf3ff;color:#0050c8}.ch-pill.az b{color:#0050c8}
+.ch-pill .up{color:#b42318;font-weight:700;margin-left:6px}.ch-pill .down{color:#0f7b5f;font-weight:700;margin-left:6px}
+.ch-spark{display:flex;align-items:flex-end;gap:3px;height:42px;margin-top:10px}.ch-spark span{flex:1;border-radius:3px;background:#006aff;min-height:2px}
+.ch-spark span.z{background:#e3e9f2}.ch-spark span.fds{background:#c9d6ea}
+.ch-spark-l{display:flex;justify-content:space-between;font-size:11px;color:#97a2b4;font-weight:600;margin-top:4px}
+.ch-t{width:100%;border-collapse:collapse;font-size:13.5px;table-layout:fixed}
+.ch-t th{font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em;text-align:left;padding:10px 12px;border-bottom:1px solid #e3e9f2}
+.ch-t td{padding:12px;border-bottom:1px solid #eef2f7;color:#14213d;vertical-align:top}
+.ch-t tr:hover td{background:#f7f9fc}
+.ch-t td.n{font-weight:800;white-space:nowrap}.ch-t td.d{color:#66728a;white-space:nowrap}
+.ch-t td.m{color:#4a5a75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch-t td.o{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
 .ad-big .d{font-size:12.5px;font-weight:700;margin-top:8px}.ad-big .d.up{color:#0f7b5f}.ad-big .d.down{color:#b42318}.ad-big .d.neu{color:#6b7a90}
 .env-saldo{display:flex;align-items:center;gap:14px;background:#fff8e6;border:1px solid #f6dfa4;border-radius:16px;padding:14px 20px;color:#7a5200;font-size:14px}
 .env-saldo b{font-weight:800}.env-saldo .ic{width:38px;height:38px;flex:0 0 38px;border-radius:12px;background:#ffefc2;display:flex;align-items:center;justify-content:center}
@@ -1203,6 +1218,104 @@ def _indicadores() -> None:
 # telas existentes encaixadas
 # ---------------------------------------------------------------------------
 
+def _chamados() -> None:
+    """Central de chamados: números pequenos no topo e a lista como protagonista."""
+    _titulo_grande("Chamados", "Dúvidas abertas pelas bases no portal.")
+    df = pd.DataFrame(dados.ler_chamados())
+    if df.empty:
+        _md("<div class='dv-vazio'><b>Nenhum chamado registrado ainda.</b>"
+            "<span>Os chamados abertos pelo portal aparecem aqui.</span></div>")
+        return
+    df["dt"] = pd.to_datetime(df["data"], errors="coerce")
+    df = df.dropna(subset=["dt"]).sort_values("dt", ascending=False)
+    df["dia"] = df["dt"].dt.normalize()
+    hoje = dp.agora_sp().normalize()
+
+    # ---- Selos do topo ----
+    n_hoje = int((df["dia"] == hoje).sum())
+    sem = df[df["dia"] > hoje - pd.Timedelta(days=7)]
+    ant = df[(df["dia"] > hoje - pd.Timedelta(days=14)) & (df["dia"] <= hoje - pd.Timedelta(days=7))]
+    var = ""
+    if len(ant):
+        pct = 100 * (len(sem) - len(ant)) / len(ant)
+        if abs(pct) >= 1:  # mais chamados = pior (vermelho); menos = melhor (verde)
+            var = f"<span class='{'up' if pct > 0 else 'down'}'>{'▲' if pct > 0 else '▼'} {abs(pct):.0f}%</span>"
+    mes_ini = hoje.replace(day=1)
+    n_mes = int((df["dia"] >= mes_ini).sum())
+    ult30 = df[df["dia"] > hoje - pd.Timedelta(days=30)]
+    top = ult30[ult30["base"] != ""]["base"].value_counts().head(3)
+    top_txt = " · ".join(top.index) if not top.empty else "—"
+    _md("<div class='ch-pills'>"
+        f"<span class='ch-pill az'>Hoje<b>{_fmt(n_hoje)}</b></span>"
+        f"<span class='ch-pill'>Últimos 7 dias<b>{_fmt(len(sem))}</b>{var}</span>"
+        f"<span class='ch-pill'>{_e(dp.rotulo_mes(hoje.strftime('%Y-%m')).split('/')[0])}<b>{_fmt(n_mes)}</b></span>"
+        f"<span class='ch-pill'>Mais chamados (30 dias)<b>{_e(top_txt)}</b></span>"
+        "</div>")
+
+    # ---- Mini linha dos últimos 30 dias ----
+    dias30 = pd.date_range(hoje - pd.Timedelta(days=29), hoje)
+    cont = df.groupby("dia").size().reindex(dias30, fill_value=0)
+    maior = max(int(cont.max()), 1)
+    barras = "".join(
+        f"<span class='{'z' if q == 0 else ('fds' if d.weekday() >= 5 else '')}' "
+        f"style='height:{max(2, 42 * q / maior):.0f}px' title='{d:%d/%m}: {q} chamado(s)'></span>"
+        for d, q in cont.items())
+    _md(f"<div class='ch-spark'>{barras}</div>"
+        f"<div class='ch-spark-l'><span>{dias30[0]:%d/%m}</span><span>chamados por dia · últimos 30 dias</span>"
+        f"<span>{dias30[-1]:%d/%m}</span></div>")
+
+    # ---- Filtros da lista ----
+    meses = sorted(df["dt"].dt.strftime("%Y-%m").unique(), reverse=True)
+    opcoes = ["Últimos 30 dias"] + [dp.rotulo_mes(m) for m in meses] + ["Todo o período"]
+    st.write("")
+    with st.container(key="ad-box-ch-filtros"):
+        f = st.columns([2.4, 1.2], gap="small", vertical_alignment="bottom")
+        busca = f[0].text_input("Buscar", placeholder="Número, base, operação ou trecho da mensagem",
+                                key="ad-ch-busca", icon=":material/search:")
+        periodo = f[1].selectbox("Período", opcoes, index=0, key="ad-ch-periodo")
+    if periodo == "Últimos 30 dias":
+        v = ult30
+    elif periodo == "Todo o período":
+        v = df
+    else:
+        m = dict(zip([dp.rotulo_mes(x) for x in meses], meses))[periodo]
+        v = df[df["dt"].dt.strftime("%Y-%m") == m]
+    if busca:
+        b = dp._normalizar(busca)
+        alvo = (v["numero"] + " " + v["base"] + " " + v["nome"] + " " + v["mensagem"]).map(dp._normalizar)
+        v = v[alvo.str.contains(b, regex=False)]
+
+    # ---- Lista ----
+    st.write("")
+    with st.container(key="ad-box-ch-lista"):
+        _md(f"<div class='ad-tit'>Chamados<span>{_fmt(len(v))} no filtro · mais recentes primeiro</span></div>")
+        if v.empty:
+            _md("<div class='ad-vazio'>Nenhum chamado para esse filtro.</div>")
+        else:
+            mostrar = v.head(100)
+            linhas = "".join(
+                f"<tr><td class='n'>{_e(r['numero'])}</td><td class='d'>{r['dt']:%d/%m %H:%M}</td>"
+                f"<td>{'<span class=ad-mes>' + _e(r['base']) + '</span>' if r['base'] else '—'}</td>"
+                f"<td class='o' title='{_e(r['nome'])}'>{_e(r['nome'])}</td>"
+                f"<td class='m' title='{_e(r['mensagem'])}'>{_e(r['mensagem'])}</td></tr>"
+                for _, r in mostrar.iterrows())
+            _md("<table class='ch-t'><colgroup><col style='width:110px'><col style='width:110px'><col style='width:80px'>"
+                "<col style='width:30%'><col></colgroup><thead><tr><th>Chamado</th><th>Aberto em</th><th>Base</th>"
+                f"<th>Operação</th><th>Mensagem</th></tr></thead><tbody>{linhas}</tbody></table>")
+            if len(v) > 100:
+                st.caption(f"Mostrando os 100 mais recentes de {_fmt(len(v))}. Use a busca ou exporte o Excel para ver todos.")
+        exp = v.assign(**{"Aberto em": v["dt"].dt.strftime("%d/%m/%Y %H:%M")})[
+            ["numero", "Aberto em", "base", "nome", "email", "origem", "mensagem"]].rename(
+            columns={"numero": "Chamado", "base": "Base", "nome": "Operação", "email": "E-mail",
+                     "origem": "Origem", "mensagem": "Mensagem"})
+        por_base = (v[v["base"] != ""].groupby("base").size().sort_values(ascending=False)
+                    .reset_index(name="Chamados").rename(columns={"base": "Base"}))
+        st.download_button("Exportar Excel", _excel_pendencias(por_base, exp, f"Chamados — {periodo}"),
+                           file_name="chamados.xlsx",
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                           icon=":material/download:", key="ad-ch-xlsx")
+
+
 def _limpar_filtros_cob() -> None:
     for k in ("ad-cb-mes", "ad-cb-op"):
         st.session_state.pop(k, None)
@@ -2110,6 +2223,8 @@ def render(user: dict, logout) -> None:
             _envios()
         elif pagina == "Indicadores":
             _indicadores()
+        elif pagina == "Chamados":
+            _chamados()
         elif pagina == "Cobranças":
             _conciliacao_cobrancas()
         elif pagina == "Pendências":

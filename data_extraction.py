@@ -73,7 +73,7 @@ _DEVOLUCAO_ID_LOCK = threading.Lock()
 # Versão de cada aba (no processo). É incrementada sempre que o cache de uma
 # aba é limpo; as camadas de processamento usam esse número como chave de
 # cache, então um DataFrame já processado é descartado assim que a aba muda.
-_VERSOES = {"envios": 0, "usuarios": 0, "devolucoes": 0, "itens": 0, "cobrancas": 0, "config": 0}
+_VERSOES = {"envios": 0, "usuarios": 0, "devolucoes": 0, "itens": 0, "cobrancas": 0, "config": 0, "chamados": 0}
 # A aba Envios é colada à mão uma vez por dia e tem ~90 mil linhas: relê-la
 # custa alguns segundos. Fica 6 h em cache; depois de colar os envios do dia,
 # use o botão "Atualizar dados" para forçar a releitura na hora.
@@ -518,6 +518,19 @@ def proximo_numero_chamado() -> int:
     return max(maior + 1, inicial)
 
 
+@st.cache_data(ttl=TTL_ABAS, show_spinner=False)
+def ler_chamados() -> list[dict]:
+    """Chamados registrados (aba Chamados), para o indicador."""
+    valores = _aba(ABA_CHAMADOS, CAB_CHAMADOS).get_all_values()
+    linhas = []
+    for i, row in enumerate(valores):
+        if i == 0 or not any(row):
+            continue
+        row = (row + [""] * len(CAB_CHAMADOS))[: len(CAB_CHAMADOS)]
+        linhas.append(dict(zip(CAB_CHAMADOS, [str(c).strip() for c in row])))
+    return linhas
+
+
 def registrar_chamado(chamado: dict, enviar) -> tuple[bool, str, str]:
     """Reserva o próximo número, chama `enviar(numero)` e grava o chamado na aba.
 
@@ -531,6 +544,7 @@ def registrar_chamado(chamado: dict, enviar) -> tuple[bool, str, str]:
             ws = _aba(ABA_CHAMADOS, CAB_CHAMADOS)
             ws.append_row([numero] + [chamado.get(c, "") for c in CAB_CHAMADOS[1:]],
                           value_input_option="RAW")
+            limpar_cache("chamados")
     return ok, msg, numero
 
 
@@ -578,7 +592,7 @@ def set_config(novos: dict):
 
 def limpar_cache(*abas: str):
     """Limpa caches de leitura; sem argumentos limpa todos."""
-    alvos = set(abas) or {"envios", "usuarios", "devolucoes", "itens", "cobrancas", "config"}
+    alvos = set(abas) or {"envios", "usuarios", "devolucoes", "itens", "cobrancas", "config", "chamados"}
     funcoes = {
         "envios": ler_envios_colunas,
         "usuarios": ler_usuarios,
@@ -586,9 +600,10 @@ def limpar_cache(*abas: str):
         "itens": ler_dev_itens,
         "cobrancas": ler_cobrancas,
         "config": get_config,
+        "chamados": ler_chamados,
     }
     # As abas pequenas vêm do mesmo lote: limpar qualquer uma relê o lote.
-    if alvos - {"envios"}:
+    if alvos - {"envios", "chamados"}:
         _ler_lote.clear()
     if not abas:
         # "Atualizar dados": também reabre as abas (caso tenham sido recriadas).
