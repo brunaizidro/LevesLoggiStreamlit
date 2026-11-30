@@ -128,6 +128,11 @@ _CSS = """
 .ad-big .v{font-size:46px;font-weight:800;color:#14213d;line-height:1;letter-spacing:-1px}
 .ad-big .l{font-size:16px;font-weight:700;color:#14213d;margin-top:14px}
 .ad-big .s{font-size:12.5px;font-weight:600;color:#6b7a90;margin-top:6px}
+/* Envios: mesmas medidas dos cartões de Devoluções */
+.ad-big.env{padding:18px 20px 14px;min-height:0;border-radius:20px}
+.ad-big.env .v{font-size:44px;line-height:1.05;letter-spacing:-1px}
+.ad-big.env .l{font-size:13px;font-weight:800;letter-spacing:.06em;margin-top:6px}
+.ad-big.env .s{font-size:12px;margin-top:4px}
 .ad-grade{max-height:640px;overflow:auto;border-radius:12px}
 .ad-t2{width:100%;border-collapse:separate;border-spacing:0;font-size:14px}
 .ad-t2 thead th{position:sticky;top:0;z-index:1;background:#f4f6fa;color:#5f6b7d;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:16px 14px;text-align:center}
@@ -2059,7 +2064,7 @@ def _envios() -> None:
     ]
     k = st.columns(4, gap="medium")
     for i, (col, (valor, rotulo, sub, dlt)) in enumerate(zip(k, cards)):
-        col.markdown(f"<div class='ad-big{' ad-big-destaque' if i == 0 else ''}'><div class='v'>{valor}</div><div class='l'>{_e(rotulo)}</div>"
+        col.markdown(f"<div class='ad-big env{' ad-big-destaque' if i == 0 else ''}'><div class='v'>{valor}</div><div class='l'>{_e(rotulo)}</div>"
                      f"<div class='s'>{_e(sub)}</div>" + (f"<div class='d {delta_cls}'>{_e(dlt)}</div>" if dlt else "")
                      + "</div>", unsafe_allow_html=True)
 
