@@ -148,6 +148,11 @@ _CSS = """
 .st-key-ad-env-limpar button:hover{background:#d6e7ff!important}
 .ad-big.ad-big-destaque{background:#eef5ff;border-color:#d7e6ff;border-top-color:var(--azul)}
 .ad-big.ad-big-destaque .v{color:#0050c8}
+.ad-big .d{font-size:12.5px;font-weight:700;margin-top:8px}.ad-big .d.up{color:#0f7b5f}.ad-big .d.down{color:#b42318}.ad-big .d.neu{color:#6b7a90}
+.env-saldo{display:flex;align-items:center;gap:14px;background:#fff8e6;border:1px solid #f6dfa4;border-radius:16px;padding:14px 20px;color:#7a5200;font-size:14px}
+.env-saldo b{font-weight:800}.env-saldo .ic{width:38px;height:38px;flex:0 0 38px;border-radius:12px;background:#ffefc2;display:flex;align-items:center;justify-content:center}
+.st-key-ad-box-env-tab [data-testid="stExpander"]{border:1px solid var(--linha)!important;border-radius:16px!important;background:#fff!important}
+.st-key-ad-box-env-tab [data-testid="stExpander"] summary p{font-weight:700!important;color:#14213d!important}
 .rc-id{display:flex;align-items:center;gap:12px;font-size:22px;font-weight:800;color:#14213d;margin:0 0 14px}
 .rc-meta{display:grid;grid-template-columns:2.2fr 1fr 1fr 1.4fr 1.2fr;background:#f4f6fa;border-radius:12px;padding:14px 18px;gap:12px}
 .rc-l{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5f6b7d}
@@ -1659,72 +1664,118 @@ def _envios() -> None:
     _md(f"<div class='ad-tit' style='margin-top:14px'>Resumo do período<span>{_e(mes_rot)}"
         + (f" · {len(dias_sel)} dia(s)" if dias_sel else "") + (f" · {len(op_sel)} operação(ões)" if op_sel else "")
         + "</span></div>")
-    n_dias = len(dias_sel) if dias_sel else v["dia"].nunique()
+    n_dias = len(dias_sel) if dias_sel else v.loc[v["total"] > 0, "dia"].nunique()
+
+    # Comparação com o mesmo período do mês anterior (até o mesmo dia do mês),
+    # para não comparar um mês ainda em andamento com um mês fechado.
+    delta_txt, delta_cls = "", "neu"
+    if not dias_sel:
+        ant = (pd.Period(mes, freq="M") - 1).strftime("%Y-%m")
+        da = env[env["mes"] == ant]
+        da = da[da["tipo"].isin(tipos)]
+        if op_sel:
+            da = da[da["destino"].astype(str).isin(op_sel)]
+        dia_lim = max((pd.Timestamp(x).day for x in dm["dia"].unique()), default=31)
+        da = da[[pd.Timestamp(x).day <= dia_lim for x in da["dia"]]]
+        base_ant = float(da["total"].sum())
+        nome_ant = dp.rotulo_mes(ant).split("/")[0].lower()
+        if base_ant > 0:
+            pct = 100 * (float(tot.sum()) - base_ant) / base_ant
+            seta = "▲" if pct > 0.5 else ("▼" if pct < -0.5 else "=")
+            delta_cls = "up" if pct > 0.5 else ("down" if pct < -0.5 else "neu")
+            delta_txt = f"{seta} {abs(pct):.0f}% vs {nome_ant} (até dia {dia_lim})".replace("= 0% ", "igual a ")
+        elif not da.empty or tot.sum() > 0:
+            delta_txt = f"sem envios em {nome_ant} no mesmo período"
+
+    # Último envio dentro dos filtros
+    com_envio = v[v["total"] > 0]
+    if not com_envio.empty:
+        ult_dia = max(com_envio["dia"])
+        ult = com_envio[com_envio["dia"] == ult_dia].groupby("tipo")["total"].sum()
+        ult_val = pd.Timestamp(ult_dia).strftime("%d/%m")
+        ult_sub = " · ".join(f"{_fmt(ult.get(t, 0))} {NOME[t].lower()}" for t in tipos if t != "PALLET" and ult.get(t, 0))
+    else:
+        ult_val, ult_sub = "—", "sem envios no período"
+
+    gay = tot.get("GAYLORD", 0)
+    pal = tot.get("PALLET", 0)
     cards = [
-        (_fmt(tot.sum()), "TOTAL DE INSUMOS", f"em {n_dias} dia(s) com envio"),
-        (_fmt(tot.get("SACA", 0)), "SACAS", f"{_fmt(tot.get('SACA', 0) / n_dias if n_dias else 0)} por dia, em média"),
-        (_fmt(tot.get("GAYLORD", 0)), "GAYLORDS", f"{_fmt(tot.get('GAYLORD', 0) / n_dias if n_dias else 0)} por dia, em média"),
-        (_fmt(tot.get("PALLET", 0)), "PALLETS", "1 para cada gaylord enviado"),
+        (_fmt(tot.sum()), "TOTAL DE INSUMOS", f"em {n_dias} dia(s) com envio", delta_txt),
+        (_fmt(tot.get("SACA", 0)), "SACAS", f"{_fmt(tot.get('SACA', 0) / n_dias if n_dias else 0)} por dia, em média", ""),
+        (_fmt(gay if gay else pal), "GAYLORDS E PALLETS" if gay and pal else ("GAYLORDS" if gay else "PALLETS"),
+         f"+ {_fmt(pal)} pallets (1 por gaylord)" if gay and pal else "no período", ""),
+        (ult_val, "ÚLTIMO ENVIO", ult_sub, ""),
     ]
     k = st.columns(4, gap="medium")
-    for i, (col, (valor, rotulo, sub)) in enumerate(zip(k, cards)):
+    for i, (col, (valor, rotulo, sub, dlt)) in enumerate(zip(k, cards)):
         col.markdown(f"<div class='ad-big{' ad-big-destaque' if i == 0 else ''}'><div class='v'>{valor}</div><div class='l'>{_e(rotulo)}</div>"
-                     f"<div class='s'>{_e(sub)}</div></div>", unsafe_allow_html=True)
+                     f"<div class='s'>{_e(sub)}</div>" + (f"<div class='d {delta_cls}'>{_e(dlt)}</div>" if dlt else "")
+                     + "</div>", unsafe_allow_html=True)
 
-    # ---- Evolução dia a dia (gráfico grande, todos os dias do mês) ----
+    # ---- Saldo a devolver (só para a Leve): liga o que chegou ao que ela precisa fazer ----
+    if minha is not None:
+        for comp in sorted(dp.competencias_elegiveis(minha)):
+            pend = dp.pending_mes_tipo(minha, comp)
+            n_pend = sum(int(pend.get(t, 0)) for t in TIPOS)
+            if n_pend <= 0:
+                continue
+            prazo = dp.prazo_devolucao(comp)
+            ini_d = dp.agora_sp().normalize() + pd.Timedelta(days=1)
+            dias_u = int(sum(1 for d in pd.date_range(ini_d, prazo.normalize()) if d.weekday() < 5)) if prazo.normalize() >= ini_d else 0
+            st.write("")
+            c1, c2 = st.columns([4, 1], vertical_alignment="center")
+            c1.markdown(
+                "<div class='env-saldo'><div class='ic'><span class='material-symbols-rounded'>inventory_2</span></div>"
+                f"<div><b>{_fmt(n_pend)} itens para devolver de {_e(dp.rotulo_mes(comp))}</b> · prazo {prazo:%d/%m/%Y} "
+                f"({'falta 1 dia útil' if dias_u == 1 else f'faltam {dias_u} dias úteis'})</div></div>",
+                unsafe_allow_html=True)
+            if c2.button("Registrar devolução", icon=":material/assignment_return:", type="primary",
+                         key="ad-env-devolver", width="stretch"):
+                _ir("Devoluções")
+            break
+
+    # ---- Envios por dia: barras empilhadas (pallet = gaylord, então não repete) ----
     por_dia = (v.pivot_table(index="dia", columns="tipo", values="total", aggfunc="sum", fill_value=0)
                  .reindex(columns=tipos, fill_value=0))
     if not dias_sel:  # mostra todos os dias do mês, inclusive os sem envio
         per = pd.Period(mes, freq="M")
         ultimo = dp.envios_atualizados_ate()
-        fim = min(per.end_time.normalize(), (ultimo if ultimo is not None and pd.notna(ultimo) else dp.agora_sp()).normalize())
-        todos = [d.date() for d in pd.date_range(per.start_time, fim)]
+        fim_m = min(per.end_time.normalize(), (ultimo if ultimo is not None and pd.notna(ultimo) else dp.agora_sp()).normalize())
+        todos = [d.date() for d in pd.date_range(per.start_time, fim_m)]
         por_dia = por_dia.reindex(todos, fill_value=0)
     por_dia = por_dia.sort_index()
 
     st.write("")
     with st.container(key="ad-box-env-graf"):
-        _md(f"<div class='ad-tit'>Evolução dos envios (dia a dia)<span>{_e(mes_rot)}</span></div>")
+        _md(f"<div class='ad-tit'>Envios por dia<span>{_e(mes_rot)}</span></div>")
         if por_dia.empty:
             _md("<div class='ad-vazio'>Sem envios para os filtros escolhidos.</div>")
         else:
             datas = pd.to_datetime(pd.Index(por_dia.index))
-            meses_abrev = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
-            estilo = {
-                "SACA": dict(cor="#0a6cff", dash="solid", largura=2.6),
-                "GAYLORD": dict(cor="#00b4f0", dash="solid", largura=2.4),
-                "PALLET": dict(cor="#8fb4ff", dash="dot", largura=2.4),  # 1:1 com gaylord
-            }
+            cores = {"SACA": "#006aff", "GAYLORD": "#00baff", "PALLET": "#9cc3ff"}
+            barras = [t for t in tipos if not (t == "PALLET" and "GAYLORD" in tipos)]
             fig = go.Figure()
-            for i, t in enumerate(tipos):
-                e = estilo[t]
-                fig.add_trace(go.Scatter(
-                    x=datas, y=por_dia[t], name=NOME[t], mode="lines",
-                    line=dict(color=e["cor"], width=e["largura"], shape="spline", smoothing=0.9, dash=e["dash"]),
-                    fill="tozeroy" if i == 0 else None,
-                    fillcolor="rgba(10,108,255,0.07)" if i == 0 else None,
+            for t in barras:
+                fig.add_trace(go.Bar(
+                    x=datas, y=por_dia[t], name=NOME[t], marker=dict(color=cores[t], line=dict(width=0)),
                     hovertemplate=f"{NOME[t]}: %{{y:,.0f}}<extra></extra>",
                 ))
-            fig = _layout_plotly(fig, 300)
+            fig = _layout_plotly(fig, 280)
             fig.update_layout(
-                margin=dict(l=4, r=4, t=30, b=4), hovermode="x unified",
+                barmode="stack", bargap=0.35, margin=dict(l=4, r=4, t=30, b=4), hovermode="x unified",
                 font=dict(family="Montserrat, sans-serif", size=12, color="#5b6b82"),
-                legend=dict(orientation="h", y=1.14, x=1, xanchor="right",
+                legend=dict(orientation="h", y=1.14, x=1, xanchor="right", traceorder="normal",
                             font=dict(family="Montserrat, sans-serif", size=12, color="#14213d")),
                 hoverlabel=dict(font=dict(family="Montserrat, sans-serif")),
             )
-            # todos os dias embaixo (01, 02, 03 ...), sem grade e sem eixos
-            meio_dia = pd.Timedelta(hours=14)  # folga nas pontas para o 1º e o último dia aparecerem
-            fig.update_xaxes(range=[datas.min() - meio_dia, datas.max() + meio_dia],
-                             tickvals=list(datas), ticktext=[f"{d:%d}" for d in datas], tickangle=0,
+            fig.update_xaxes(tickvals=list(datas), ticktext=[f"{d:%d}" for d in datas], tickangle=0,
                              showgrid=False, showline=False, zeroline=False, ticks="",
                              tickfont=dict(family="Montserrat, sans-serif", size=11, color="#5b6b82"))
             fig.update_yaxes(visible=False, showgrid=False, zeroline=False, rangemode="tozero")
             st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 
-    # ---- Tabela: Dia | Mês | Saca | Gaylord | Pallet (+ total) ----
-    tab = por_dia.copy()
-    tab = tab[(tab.sum(axis=1) > 0)] if dias_sel else tab
+    # ---- Tabela dia a dia (recolhida): só os dias com envio ----
+    tab = por_dia[por_dia.sum(axis=1) > 0]
     tab = pd.DataFrame({
         "Dia": [pd.Timestamp(d).strftime("%d/%m/%Y") for d in tab.index],
         "Mês": mes_rot,
@@ -1736,25 +1787,24 @@ def _envios() -> None:
 
     st.write("")
     with st.container(key="ad-box-env-tab"):
-        _md(f"<div class='ad-tit'>Envios por dia<span>{_fmt(len(tab))} dia(s)</span></div>")
-        corpo = "".join(
-            f"<tr><td>{_e(r['Dia'])}</td><td><span class='ad-mes'>{_e(r['Mês'])}</span></td>"
-            + "".join(f"<td class='b'>{_fmt(r[c])}</td>" for c in cols_qtd) + "</tr>"
-            for _, r in tab.iterrows())
-        rodape = ("<tr class='tot'><td>Total</td><td><span class='ad-mes'>" + _e(mes_rot) + "</span></td>"
-                  + "".join(f"<td>{_fmt(total[c])}</td>" for c in cols_qtd) + "</tr>")
-        cab = "".join(f"<th>{_e(c)}</th>" for c in ["Dia", "Mês"] + cols_qtd)
-        _md(f"<div class='ad-grade'><table class='ad-t2'><thead><tr>{cab}</tr></thead>"
-            f"<tbody>{corpo}{rodape}</tbody></table></div>")
+        c1, c2 = st.columns([4, 1], vertical_alignment="center")
+        with c1, st.expander(f"Ver dia a dia ({_fmt(len(tab))} dia(s) com envio)"):
+            corpo = "".join(
+                f"<tr><td>{_e(r['Dia'])}</td><td><span class='ad-mes'>{_e(r['Mês'])}</span></td>"
+                + "".join(f"<td class='b'>{_fmt(r[c])}</td>" for c in cols_qtd) + "</tr>"
+                for _, r in tab.iterrows())
+            rodape = ("<tr class='tot'><td>Total</td><td><span class='ad-mes'>" + _e(mes_rot) + "</span></td>"
+                      + "".join(f"<td>{_fmt(total[c])}</td>" for c in cols_qtd) + "</tr>")
+            cab = "".join(f"<th>{_e(c)}</th>" for c in ["Dia", "Mês"] + cols_qtd)
+            _md(f"<div class='ad-grade'><table class='ad-t2'><thead><tr>{cab}</tr></thead>"
+                f"<tbody>{corpo}{rodape}</tbody></table></div>")
         sufixo = minha or ("_".join(op_sel)[:40] if op_sel else "todas")
-        st.download_button(
+        c2.download_button(
             "Exportar Excel", _excel_envios(tab_total, f"Envios — {mes_rot}"),
             file_name=f"envios_{mes}_{sufixo}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            icon=":material/download:", key="ad-env-xlsx",
+            icon=":material/download:", key="ad-env-xlsx", width="stretch",
         )
-
-
 
 
 def _relatorios() -> None:
