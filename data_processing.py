@@ -692,7 +692,7 @@ def cobrancas_df() -> pd.DataFrame:
     if df.empty:
         return df
     df["qtd"] = pd.to_numeric(df["qtd"], errors="coerce").fillna(0).astype(int)
-    df["dt"] = pd.to_datetime(df["data"], errors="coerce")
+    df["dt"] = parse_datas(df["data"])  # dd/mm/aaaa (lançadas à mão) ou ISO (fechamento pelo portal)
     return df
 
 
@@ -702,7 +702,7 @@ def _cobrado_por_chave(cutoff: pd.Timestamp) -> dict:
     if not cobs:
         return {}
     df = pd.DataFrame(cobs)
-    df["dt_cob"] = pd.to_datetime(df["data"], errors="coerce")
+    df["dt_cob"] = parse_datas(df["data"])  # formato BR explícito: sem trocar dia e mês
     df = df[df["dt_cob"].notna() & (df["dt_cob"] <= cutoff)]
     if df.empty:
         return {}
