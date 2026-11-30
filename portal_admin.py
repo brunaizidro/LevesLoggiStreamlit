@@ -829,8 +829,8 @@ def _devolucao_base() -> None:
 
         resumo = dp.resumo_devolucao(destino, mes).set_index("tipo")
         pend = dp.pending_mes_tipo(destino, mes)
-        pr = dp.precos()
-        valor_total = sum(int(pend.get(t, 0)) * float(pr.get(t, 0) or 0) for t in TIPOS)
+        # Sem valores em R$ nesta tela: só quantidades (valores ficam em Pendências/Cobranças).
+        total_pend = sum(int(pend.get(t, 0)) for t in TIPOS)
 
         if not any(int(pend.get(t, 0)) > 0 for t in TIPOS):
             _md(f"<div class='pd-faixa verde'>Nada a devolver: {_e(destino)} já devolveu tudo de {_e(rot)}.</div>")
@@ -848,8 +848,8 @@ def _devolucao_base() -> None:
                         f"<div class='dv-saldo{' zero' if saldo == 0 else ''}'>{_fmt(saldo)}</div>"
                         f"<div class='dv-sub'>pendentes · recebeu {_fmt(envi)} · já devolveu {_fmt(dev)}</div>")
             with cols[3], st.container(key="ad-dev-card-total"):
-                _md(f"<div class='dv-nome'>VALOR TOTAL A DEVOLVER</div><div class='dv-saldo valor'>{dp.fmt_brl(valor_total)}</div>"
-                    f"<div class='dv-sub'>{_fmt(sum(int(pend.get(t, 0)) for t in TIPOS))} itens pendentes em {_e(rot)}</div>")
+                _md(f"<div class='dv-nome'>TOTAL A DEVOLVER</div><div class='dv-saldo{' zero' if total_pend == 0 else ''}'>{_fmt(total_pend)}</div>"
+                    f"<div class='dv-sub'>itens pendentes em {_e(rot)}</div>")
         else:
             st.write("")
             with st.form(f"ad-dev-form-{destino}-{mes}", border=False):
@@ -870,8 +870,8 @@ def _devolucao_base() -> None:
                         else:
                             _md("<div class='dv-ok'>Tudo devolvido</div>")
                 with cols[3], st.container(key="ad-dev-card-total"):
-                    _md(f"<div class='dv-nome'>VALOR TOTAL A DEVOLVER</div><div class='dv-saldo valor'>{dp.fmt_brl(valor_total)}</div>"
-                        f"<div class='dv-sub'>{_fmt(sum(int(pend.get(t, 0)) for t in TIPOS))} itens pendentes em {_e(rot)}</div>")
+                    _md(f"<div class='dv-nome'>TOTAL A DEVOLVER</div><div class='dv-saldo{' zero' if total_pend == 0 else ''}'>{_fmt(total_pend)}</div>"
+                        f"<div class='dv-sub'>itens pendentes em {_e(rot)}</div>")
                 c1, c2 = st.columns([1, 2], gap="medium")
                 placa = c1.text_input("Placa do veículo", placeholder="ABC1D23", key=f"ad-dev-placa-{destino}")
                 obs = c2.text_input("Observação (opcional)", placeholder="Alguma particularidade desta devolução",
