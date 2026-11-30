@@ -854,6 +854,169 @@ def enviar_pendencia(
     )
 
 
+def corpo_alerta_devolucao(operacao: str, sigla: str, n_devolucoes: int, dias: int | None,
+                           ultima: str, pendentes: dict, logo_src: str = "cid:logo_loggi",
+                           competencia: str = "", prazo: str = "", valor: float | None = None) -> str:
+    """Alerta individual para uma base que parou (ou nunca começou) de devolver."""
+    azul, texto, texto2, linha = "#006aff", "#14213d", "#66728a", "#e3e9f2"
+    fonte = "Montserrat,Segoe UI,Arial,Helvetica,sans-serif"
+    if n_devolucoes == 0:
+        selo, frase = "Nenhuma devolução registrada", "notamos que ainda <b style='color:#14213d'>não há nenhuma devolução registrada</b> no portal para a sua operação."
+    else:
+        selo = f"{dias} dias sem devolução"
+        frase = (f"notamos que a sua operação está há <b style='color:#14213d'>{dias} dias sem registrar devolução</b> "
+                 f"(a última foi em {_escape(ultima)}).")
+    ordem = [("SACA", "Sacas"), ("GAYLORD", "Gaylords"), ("PALLET", "Pallets")]
+    total = sum(int(pendentes.get(t, 0)) for t, _ in ordem)
+    blocos = "".join(
+        f'<td align="center" style="padding:14px 8px;border-right:{"1px solid " + linha if i < 2 else "0"}">'
+        f'<div style="font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em">{n}</div>'
+        f'<div style="font-size:24px;font-weight:800;color:#b42318;margin-top:4px">{_fmt(pendentes.get(t, 0))}</div></td>'
+        for i, (t, n) in enumerate(ordem))
+    return f"""<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#f3f6fa">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6fa;padding:28px 12px;font-family:{fonte}">
+<tr><td align="center">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid {linha}">
+  <tr><td style="height:6px;background:{azul};background-image:linear-gradient(90deg,#00baff,#006aff);font-size:0;line-height:0">&nbsp;</td></tr>
+  <tr><td style="padding:26px 32px 8px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      <td style="vertical-align:middle"><img src="{logo_src}" alt="Loggi" height="30" style="display:block;height:30px;border:0"></td>
+      <td align="right" style="vertical-align:middle;font-size:11px;font-weight:700;color:#8a96aa;letter-spacing:.08em;text-transform:uppercase">Portal Leves · Materiais</td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:18px 32px 4px">
+    <span style="display:inline-block;background:#fff4d6;color:#9a6700;border-radius:999px;padding:5px 12px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase">{_escape(selo)}</span>
+    <div style="font-size:22px;font-weight:800;color:{texto};margin:14px 0 6px;letter-spacing:-.3px">Olá, {_escape(operacao)}</div>
+    <div style="font-size:14px;line-height:1.65;color:{texto2}">Estamos acompanhando as devoluções de insumos das bases e {frase}</div>
+  </td></tr>
+  <tr><td style="padding:18px 32px 0">
+    <div style="font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Pendentes de devolução{(" em " + _escape(competencia)) if competencia else " hoje"} · {_fmt(total)} itens{(" · prazo " + _escape(prazo)) if prazo else ""}</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid {linha};border-radius:12px;border-collapse:separate"><tr>{blocos}</tr></table>
+    {(f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff5f4;border-radius:12px;margin-top:12px"><tr>'
+      f'<td style="padding:12px 18px;font-size:13px;color:#7a271a">Valor dos insumos pendentes</td>'
+      f'<td align="right" style="padding:12px 18px;font-size:18px;font-weight:800;color:#b42318">{_brl(valor)}</td></tr></table>') if valor else ""}
+  </td></tr>
+  <tr><td style="padding:20px 32px 0">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eaf3ff;border-radius:12px"><tr>
+      <td style="padding:16px 18px;font-size:14px;line-height:1.6;color:{texto}"><b>Está com alguma dificuldade para devolver?</b><br>
+      <span style="color:{texto2}">Pode ser coleta, transporte, quantidade divergente ou dúvida no portal. Responda este e-mail contando o que está acontecendo que a gente ajuda a resolver.</span></td>
+    </tr></table>
+  </td></tr>
+  <tr><td align="center" style="padding:24px 32px 6px">
+    <a href="https://levesloggiapp-1.streamlit.app/" style="display:inline-block;background:{azul};color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:13px 26px;border-radius:10px">Registrar devolução no portal</a>
+  </td></tr>
+  <tr><td style="padding:22px 32px 26px">
+    <div style="border-top:1px solid {linha};padding-top:14px;font-size:11px;color:#97a2b4;line-height:1.6">
+      Portal Leves · Loggi · base {_escape(sigla)}
+    </div>
+  </td></tr>
+</table>
+</td></tr></table></body></html>"""
+
+
+def enviar_alerta_devolucao(destinatario: str, operacao: str, sigla: str, n_devolucoes: int,
+                            dias: int | None, ultima: str, pendentes: dict,
+                            destinatarios_adicionais: list[str] | None = None,
+                            competencia: str = "", prazo: str = "", valor: float | None = None) -> tuple[bool, str]:
+    logo = _logo_loggi()
+    corpo = corpo_alerta_devolucao(operacao, sigla, n_devolucoes, dias, ultima, pendentes,
+                                   logo_src="cid:logo_loggi" if logo else LOGO_URL,
+                                   competencia=competencia, prazo=prazo, valor=valor)
+    situacao = "nenhuma devolução registrada" if n_devolucoes == 0 else f"{dias} dias sem devolução"
+    texto = "\n".join([
+        f"Olá, {operacao}.", "",
+        f"Estamos acompanhando as devoluções de insumos: {situacao}.",
+        f"Pendentes{(' em ' + competencia) if competencia else ' hoje'}: " + ", ".join(f"{int(pendentes.get(t, 0))} {n}" for t, n in
+                                       (("SACA", "sacas"), ("GAYLORD", "gaylords"), ("PALLET", "pallets"))) + ".",
+        "", "Está com alguma dificuldade para devolver? Responda este e-mail que a gente ajuda.",
+        "Registrar devolução: https://levesloggiapp-1.streamlit.app/", "Portal Leves · Loggi"])
+    return enviar_email(destinatario, f"Devolução de insumos · {sigla} · {situacao} | Portal Leves", corpo,
+                        destinatarios_adicionais=destinatarios_adicionais, corpo_texto=texto,
+                        imagens_inline=[("logo_loggi", logo, "image/png")] if logo else None)
+
+
+def corpo_resumo_gdl(competencia: str, prazo: str, linhas: list[dict], logo_src: str = "cid:logo_loggi") -> str:
+    """Resumo para os GDL: Leves sem devolver, com quantidade e valor pendente do mês."""
+    azul, texto, texto2, linha = "#006aff", "#14213d", "#66728a", "#e3e9f2"
+    fonte = "Montserrat,Segoe UI,Arial,Helvetica,sans-serif"
+    th = (f"font-size:10.5px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.05em;"
+          f"padding:9px 6px;border-bottom:1px solid {linha};text-align:center")
+    td = f"padding:9px 6px;border-bottom:1px solid {linha};font-size:12.5px;color:{texto};text-align:center"
+    corpo, tot = "", {"SACA": 0, "GAYLORD": 0, "PALLET": 0, "total": 0, "valor": 0.0}
+    for r in linhas:
+        for k in tot:
+            tot[k] += r.get(k, 0) or 0
+        cor = "#9a6700" if r.get("situacao") != "Nunca devolveu" else "#b42318"
+        corpo += (f'<tr><td style="{td};text-align:left"><b style="color:{azul}">{_escape(r["sigla"])}</b>'
+                  f'<div style="font-size:11px;color:{texto2}">{_escape(r.get("nome", ""))}</div></td>'
+                  f'<td style="{td};color:{cor};font-weight:700">{_escape(r.get("sem_devolver", ""))}</td>'
+                  f'<td style="{td}">{_fmt(r["SACA"])}</td><td style="{td}">{_fmt(r["GAYLORD"])}</td>'
+                  f'<td style="{td}">{_fmt(r["PALLET"])}</td><td style="{td};font-weight:800;color:#b42318">{_fmt(r["total"])}</td>'
+                  f'<td style="{td};font-weight:700">{_brl(r["valor"])}</td></tr>')
+    corpo += (f'<tr><td style="{td};text-align:left;font-weight:800;border-bottom:0">Total · {len(linhas)} base(s)</td><td style="{td};border-bottom:0"></td>'
+              f'<td style="{td};font-weight:800;border-bottom:0">{_fmt(tot["SACA"])}</td><td style="{td};font-weight:800;border-bottom:0">{_fmt(tot["GAYLORD"])}</td>'
+              f'<td style="{td};font-weight:800;border-bottom:0">{_fmt(tot["PALLET"])}</td>'
+              f'<td style="{td};font-weight:800;color:#b42318;border-bottom:0">{_fmt(tot["total"])}</td>'
+              f'<td style="{td};font-weight:800;border-bottom:0">{_brl(tot["valor"])}</td></tr>')
+    return f"""<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#f3f6fa">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6fa;padding:28px 12px;font-family:{fonte}">
+<tr><td align="center">
+<table role="presentation" width="720" cellpadding="0" cellspacing="0" style="max-width:720px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid {linha}">
+  <tr><td style="height:6px;background:{azul};background-image:linear-gradient(90deg,#00baff,#006aff);font-size:0;line-height:0">&nbsp;</td></tr>
+  <tr><td style="padding:26px 32px 8px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      <td style="vertical-align:middle"><img src="{logo_src}" alt="Loggi" height="30" style="display:block;height:30px;border:0"></td>
+      <td align="right" style="vertical-align:middle;font-size:11px;font-weight:700;color:#8a96aa;letter-spacing:.08em;text-transform:uppercase">Portal Leves · Materiais</td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:18px 32px 4px">
+    <span style="display:inline-block;background:#fdecec;color:#b42318;border-radius:999px;padding:5px 12px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase">Leves sem devolução</span>
+    {('<span style="display:inline-block;background:#fff4d6;color:#9a6700;border-radius:999px;padding:5px 12px;font-size:11px;font-weight:700;margin-left:6px">Prazo ' + _escape(prazo) + '</span>') if prazo else ''}
+    <div style="font-size:22px;font-weight:800;color:{texto};margin:14px 0 6px;letter-spacing:-.3px">Resumo de {_escape(competencia)}</div>
+    <div style="font-size:14px;line-height:1.65;color:{texto2}">Bases Leve que não registraram devolução (ou estão há mais de 15 dias sem devolver), com o saldo
+      pendente de <b style="color:{texto}">{_escape(competencia)}</b> e o valor que representa.</div>
+  </td></tr>
+  <tr><td style="padding:16px 32px 0">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      <td style="background:#f7f9fc;border-radius:12px;padding:14px 16px" width="50%"><div style="font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em">Bases</div>
+        <div style="font-size:24px;font-weight:800;color:{texto}">{len(linhas)}</div></td>
+      <td width="12"></td>
+      <td style="background:#fff5f4;border-radius:12px;padding:14px 16px" width="50%"><div style="font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em">Valor pendente · {_fmt(tot["total"])} itens</div>
+        <div style="font-size:24px;font-weight:800;color:#b42318">{_brl(tot["valor"])}</div></td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:16px 32px 0">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid {linha};border-radius:12px;border-collapse:separate">
+      <tr><th style="{th};text-align:left">Base</th><th style="{th}">Sem devolver</th><th style="{th}">Sacas</th><th style="{th}">Gaylords</th>
+          <th style="{th}">Pallets</th><th style="{th}">Pendente</th><th style="{th}">Valor</th></tr>
+      {corpo}
+    </table>
+  </td></tr>
+  <tr><td style="padding:22px 32px 26px">
+    <div style="border-top:1px solid {linha};padding-top:14px;font-size:11px;color:#97a2b4;line-height:1.6">
+      Enviado pelo Portal Leves · Loggi. Os valores consideram só o mês vigente: meses anteriores já foram fechados.
+    </div>
+  </td></tr>
+</table>
+</td></tr></table></body></html>"""
+
+
+def enviar_resumo_gdl(destinatarios: list[str], competencia: str, prazo: str, linhas: list[dict]) -> tuple[bool, str]:
+    destinatarios = [d for d in dict.fromkeys(e.strip() for e in destinatarios) if d]
+    if not destinatarios:
+        return False, "Nenhum GDL com e-mail cadastrado."
+    logo = _logo_loggi()
+    corpo = corpo_resumo_gdl(competencia, prazo, linhas, logo_src="cid:logo_loggi" if logo else LOGO_URL)
+    valor = sum(r.get("valor", 0) for r in linhas)
+    texto = "\n".join([f"Leves sem devolução — {competencia}" + (f" (prazo {prazo})" if prazo else ""), ""]
+                       + [f"- {r['sigla']} ({r.get('sem_devolver', '')}): {r['total']} itens, {_brl(r['valor'])}" for r in linhas]
+                       + ["", f"Total: {len(linhas)} bases, {_brl(valor)}", "Portal Leves · Loggi"])
+    return enviar_email(destinatarios[0],
+                        f"Leves sem devolução · {competencia} · {len(linhas)} bases · {_brl(valor)} | Portal Leves",
+                        corpo, destinatarios_adicionais=destinatarios[1:], corpo_texto=texto,
+                        imagens_inline=[("logo_loggi", logo, "image/png")] if logo else None)
+
+
 def corpo_cobranca(operacao: str, competencia_label: str, prazo: str, itens: list[dict], total: int, precos: dict | None = None) -> str:
     tabela, _ = _tabela_itens(itens, "qtd", "Quantidade", precos)
     return f"""

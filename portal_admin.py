@@ -41,6 +41,7 @@ MENU = [
     ]),
     ("Gestão", [
         ("Pendências", ":material/pending_actions:"),
+        ("Acompanhamento", ":material/monitoring:"),
         ("Cobranças", ":material/receipt_long:"),
         ("Chamados", ":material/support_agent:"),
         ("Bases e usuários", ":material/store:"),
@@ -57,7 +58,7 @@ PAGINAS = [p for _, itens in MENU for p, _ in itens]
 #    nem fecha cobrança; cadastra apenas usuários de operação.
 #  - Leve: só a própria base (filtro de operação fixo) e registra as devoluções dela.
 PAGINAS_PERFIL = {
-    "gdl": {"Envios", "Devoluções", "Pendências", "Cobranças", "Bases e usuários", "Manual e ajuda"},
+    "gdl": {"Envios", "Devoluções", "Pendências", "Acompanhamento", "Cobranças", "Bases e usuários", "Manual e ajuda"},
     "operacao": {"Envios", "Devoluções", "Cobranças", "Manual e ajuda"},
 }
 PAPEL_PERFIL = {"admin": "Gestão de Materiais", "gdl": "GDL"}
@@ -175,7 +176,10 @@ _CSS = """
 .ch-card .v small{font-size:13px;font-weight:700;color:#66728a;margin-left:3px}
 .ch-card .s{font-size:12px;font-weight:600;color:#8a96aa;margin-top:2px}
 .ch-card.az .v{color:#0050c8}.ch-card.am .v{color:#b54708}.ch-card.vd .v{color:#0f7b5f}
-.ch-sel{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700}
+.ch-sel{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;white-space:nowrap}
+.ch-t th{white-space:nowrap}
+.ch-t.ac-t th{white-space:normal;word-break:normal;overflow-wrap:normal;line-height:1.3;vertical-align:bottom;font-size:10.5px;letter-spacing:.03em;padding:10px 6px}
+.ch-t.ac-t td{padding:12px 6px}
 .ch-sel.sim{background:#e5f6ec;color:#0f7b5f}.ch-sel.nao{background:#fff4d6;color:#9a6700}.ch-sel.anx{background:#eaf3ff;color:#0050c8}
 .ch-t td.c{text-align:center}.ch-t th.c{text-align:center}
 @media (max-width:1100px){.ch-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -1233,6 +1237,216 @@ def _indicadores() -> None:
 # ---------------------------------------------------------------------------
 # telas existentes encaixadas
 # ---------------------------------------------------------------------------
+
+SIT_ACOMP = [("Nunca devolveu", "nunca"), ("Mais de 30 dias", "mais30"), ("15 a 30 dias", "q15"), ("Em dia", "emdia")]
+
+
+def _situacao_dev(n_dev: int, dias) -> str:
+    if n_dev == 0:
+        return "Nunca devolveu"
+    if dias > 30:
+        return "Mais de 30 dias"
+    if dias > 15:
+        return "15 a 30 dias"
+    return "Em dia"
+
+
+def _acompanhamento() -> None:
+    """Quem está devolvendo e quem parou: dias sem devolução, pendente e valor do mês, alertas."""
+    import emailer
+
+    _titulo_grande("Acompanhamento de devoluções",
+                   "Quais bases estão devolvendo os insumos e quais pararam, com o impacto do mês e alerta por e-mail.")
+    env = dp.envios_df()
+    if env.empty:
+        st.info("Nenhum envio registrado ainda.")
+        return
+    env = env[env["tipo"].isin(TIPOS)]
+    hoje = dp.agora_sp().normalize()
+    pr = dp.precos()
+
+    # ---- Filtros: mês (vigente por padrão), situação e busca ----
+    meses = sorted(env["mes"].unique(), reverse=True)
+    rot_mes = {dp.rotulo_mes(m): m for m in meses}
+    with st.container(key="ad-box-ac-filtros"):
+        f = st.columns([1.1, 2.9, 1.4], gap="small", vertical_alignment="bottom")
+        mes_rot = f[0].selectbox("Mês", list(rot_mes), index=0, key="ad-ac-mes",
+                                 help="Pendente e valor são do mês escolhido: o mês anterior fecha e não é mais contabilizado.")
+        mes = rot_mes[mes_rot]
+        sit_slot, busca_slot = f[1], f[2]
+    prazo = dp.prazo_devolucao(mes)
+
+    bases = env.groupby("destino_norm").agg(sigla=("destino", "first"))
+    devs = dp.devolucoes_df()
+    if not devs.empty:
+        devs = devs[devs["status"] != dp.STATUS_CANCELADO]
+        dv = devs.groupby("destino_norm").agg(n_dev=("id", "count"), ult_dev=("dt_criacao", "max"))
+        bases = bases.join(dv, how="left")
+    else:
+        bases["n_dev"], bases["ult_dev"] = 0, pd.NaT
+    bases["n_dev"] = bases["n_dev"].fillna(0).astype(int)
+    bases["dias"] = (hoje - pd.to_datetime(bases["ult_dev"]).dt.normalize()).dt.days
+    bases["sit"] = [_situacao_dev(n, d) for n, d in zip(bases["n_dev"], bases["dias"])]
+
+    # pendente e valor do mês escolhido (mesma conta da tela de Pendências)
+    conc = dp.conciliacao(mes)
+    conc = conc[conc["tipo"].isin(TIPOS)] if not conc.empty else conc
+    if not conc.empty:
+        pv = (conc.assign(dn=conc["destino"].map(dp._normalizar))
+                  .pivot_table(index="dn", columns="tipo", values="cobravel", aggfunc="sum", fill_value=0))
+    else:
+        pv = pd.DataFrame()
+    for t_ in TIPOS:
+        bases[t_] = pv[t_].reindex(bases.index).fillna(0).astype(int) if t_ in pv.columns else 0
+    bases["pendente"] = bases[TIPOS].sum(axis=1)
+    bases["valor"] = sum(bases[t_] * float(pr.get(t_, 0) or 0) for t_ in TIPOS)
+    nomes = _nomes_operacao()
+    bases["nome"] = [nomes.get(i, "") or "—" for i in bases.index]
+    bases["emails"] = [dp.emails_por_destino(sg) for sg in bases["sigla"]]
+
+    alertas = pd.DataFrame(dados.ler_alertas())
+    ult_alerta = {}
+    if not alertas.empty:
+        alertas["dt"] = pd.to_datetime(alertas["data"], errors="coerce")
+        al = alertas.dropna(subset=["dt"])
+        ult_alerta = al.groupby(al["destino"].map(dp._normalizar))["dt"].max().to_dict()
+    bases["ult_alerta"] = [ult_alerta.get(i) for i in bases.index]
+
+    # ---- Cards (quantidade de bases e o valor pendente do mês em cada grupo) ----
+    cont = bases["sit"].value_counts()
+    val = bases.groupby("sit")["valor"].sum()
+    cores = {"Nunca devolveu": "am", "Mais de 30 dias": "am", "15 a 30 dias": "", "Em dia": "vd"}
+    _md("<div class='ch-cards' style='grid-template-columns:repeat(4,minmax(0,1fr))'>" + "".join(
+        f"<div class='ch-card {cores[n]}'><div class='l'>{_e(n)}</div><div class='v'>{_fmt(cont.get(n, 0))}"
+        f"<small>bases</small></div><div class='s'>{dp.fmt_brl(val.get(n, 0))} pendentes em {_e(mes_rot.split('/')[0].lower())}</div></div>"
+        for n, _ in SIT_ACOMP) + "</div>")
+
+    rotulos = {f"{n} ({cont.get(n, 0)})": n for n, _ in SIT_ACOMP}
+    escolha = sit_slot.segmented_control("Mostrar", ["Precisam de atenção"] + list(rotulos), default="Precisam de atenção",
+                                         key="ad-ac-sit") or "Precisam de atenção"
+    busca = busca_slot.text_input("Buscar base", placeholder="Sigla ou nome", key="ad-ac-busca")
+    v = bases
+    if escolha == "Precisam de atenção":
+        v = v[v["sit"].isin(["Nunca devolveu", "Mais de 30 dias", "15 a 30 dias"])]
+    else:
+        v = v[v["sit"] == rotulos[escolha]]
+    if busca:
+        b = dp._normalizar(busca)
+        v = v[(v["sigla"].map(dp._normalizar) + " " + v["nome"].map(dp._normalizar)).str.contains(b, regex=False)]
+    ordem_sit = {n: i for i, (n, _) in enumerate(SIT_ACOMP)}
+    v = v.assign(_o=v["sit"].map(ordem_sit), _d=v["dias"].fillna(10 ** 6)).sort_values(
+        ["_o", "_d", "valor"], ascending=[True, False, False])
+
+    # ---- Lista ----
+    st.write("")
+    with st.container(key="ad-box-ac-lista"):
+        _md(f"<div class='ad-tit'>Bases<span>{_fmt(len(v))} no filtro · pendente e valor de {_e(mes_rot)} · "
+            f"total {dp.fmt_brl(v['valor'].sum())}</span></div>")
+        if v.empty:
+            _md("<div class='ad-vazio'>Nenhuma base nesse filtro.</div>")
+        else:
+            sel = {"Nunca devolveu": "nao", "Mais de 30 dias": "nao", "15 a 30 dias": "anx", "Em dia": "sim"}
+            sem_email = "<span class='ch-sel nao'>Sem e-mail</span>"
+
+            def linha(r) -> str:
+                ult = r["ult_dev"].strftime("%d/%m/%Y") if pd.notna(r["ult_dev"]) else "—"
+                dias = "nunca" if r["n_dev"] == 0 else f"{int(r['dias'])} dias"
+                al = r["ult_alerta"].strftime("%d/%m") if r["ult_alerta"] is not None and pd.notna(r["ult_alerta"]) else "—"
+                return (f"<tr><td><span class='ad-mes'>{_e(r['sigla'])}</span></td>"
+                        f"<td class='o' title='{_e(r['nome'])}'>{_e(r['nome'])}</td>"
+                        f"<td class='c'><span class='ch-sel {sel[r['sit']]}'>{_e(dias)}</span></td>"
+                        f"<td class='c d'>{ult}</td><td class='c'>{_fmt(r['n_dev'])}</td>"
+                        f"<td class='c'>{_fmt(r['SACA'])}</td><td class='c'>{_fmt(r['GAYLORD'])}</td><td class='c'>{_fmt(r['PALLET'])}</td>"
+                        f"<td class='c' style='font-weight:800;color:#b42318'>{_fmt(r['pendente'])}</td>"
+                        f"<td class='c' style='font-weight:800;white-space:nowrap'>{dp.fmt_brl(r['valor'])}</td>"
+                        f"<td class='c d'>{al}</td>"
+                        f"<td class='c'>{'—' if r['emails'] else sem_email}</td></tr>")
+            _md("<table class='ch-t ac-t'><colgroup><col style='width:84px'><col><col style='width:96px'><col style='width:98px'>"
+                "<col style='width:98px'><col style='width:66px'><col style='width:86px'><col style='width:76px'>"
+                "<col style='width:88px'><col style='width:116px'><col style='width:76px'><col style='width:92px'></colgroup>"
+                "<thead><tr><th>Base</th><th>Operação</th><th class='c'>Sem devolver</th><th class='c'>Última devolução</th>"
+                "<th class='c'>Devoluções</th><th class='c'>Sacas</th><th class='c'>Gaylords</th><th class='c'>Pallets</th>"
+                "<th class='c'>Pendente</th><th class='c'>Valor</th><th class='c'>Último alerta</th><th class='c'>E-mail</th></tr></thead><tbody>"
+                + "".join(linha(r) for _, r in v.iterrows()) + "</tbody></table>")
+
+    if not _eh_admin():
+        return
+
+    # ---- Alerta individual para a base ----
+    st.write("")
+    with st.container(key="ad-box-ac-alerta"):
+        _md(f"<div class='ad-tit'>Enviar alerta para a base<span>e-mail individual com o pendente de {_e(mes_rot)}</span></div>")
+        com_email = v[v["emails"].map(bool) & (v["sit"] != "Em dia")]
+        if com_email.empty:
+            st.caption("Nenhuma base do filtro com e-mail cadastrado para alertar.")
+        else:
+            opc = {f"{r['sigla']} · {r['nome']} · {'nunca devolveu' if r['n_dev'] == 0 else str(int(r['dias'])) + ' dias'}"
+                   f" · {dp.fmt_brl(r['valor'])}": i for i, r in com_email.iterrows()}
+            c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
+            alvos = c1.multiselect("Bases", list(opc), default=[], key="ad-ac-alvos",
+                                   placeholder="Escolha uma ou mais bases para alertar")
+            recentes = [a for a in alvos if (lambda r: r["ult_alerta"] is not None and pd.notna(r["ult_alerta"])
+                                             and (hoje - r["ult_alerta"].normalize()).days < 7)(bases.loc[opc[a]])]
+            if recentes:
+                st.warning("Já receberam alerta nos últimos 7 dias: " + ", ".join(a.split(" · ")[0] for a in recentes))
+            if c2.button("Enviar alerta", icon=":material/send:", type="primary", key="ad-ac-enviar",
+                         width="stretch", disabled=not alvos):
+                u = st.session_state.get("usuario") or {}
+                ok_n, falhas = 0, []
+                with st.spinner("Enviando alertas..."):
+                    for a in alvos:
+                        r = bases.loc[opc[a]]
+                        ult = r["ult_dev"].strftime("%d/%m/%Y") if pd.notna(r["ult_dev"]) else ""
+                        nome_op = f"{r['nome']} ({r['sigla']})" if r["nome"] != "—" else r["sigla"]
+                        ok, msg = emailer.enviar_alerta_devolucao(
+                            r["emails"][0], nome_op, r["sigla"], int(r["n_dev"]),
+                            None if pd.isna(r["dias"]) else int(r["dias"]), ult,
+                            {t_: int(r[t_]) for t_ in TIPOS}, destinatarios_adicionais=r["emails"][1:],
+                            competencia=mes_rot, prazo=f"{prazo:%d/%m/%Y}", valor=float(r["valor"]))
+                        if ok:
+                            ok_n += 1
+                            dados.registrar_alerta({
+                                "data": dp.agora_sp().strftime("%Y-%m-%d %H:%M:%S"), "destino": r["sigla"],
+                                "situacao": r["sit"], "dias_sem_devolver": "" if pd.isna(r["dias"]) else int(r["dias"]),
+                                "pendente": int(r["pendente"]), "email": ", ".join(r["emails"]),
+                                "enviado_por": u.get("nome", "")})
+                        else:
+                            falhas.append(f"{r['sigla']}: {msg}")
+                if ok_n:
+                    st.success(f"{ok_n} alerta(s) enviado(s).")
+                for fa in falhas:
+                    st.error(fa)
+
+    # ---- Resumo para os GDL ----
+    st.write("")
+    with st.container(key="ad-box-ac-gdl"):
+        gdls = [str(u.get("email", "")).strip() for u in dados.ler_usuarios()
+                if str(u.get("perfil", "")).lower() == "gdl" and u.get("ativo") and str(u.get("email", "")).strip()]
+        resumo = v[(v["sit"] != "Em dia") & (v["pendente"] > 0)]
+        _md(f"<div class='ad-tit'>Enviar resumo para os GDL<span>{len(gdls)} GDL com e-mail · "
+            f"{_fmt(len(resumo))} base(s) do filtro com pendência · {dp.fmt_brl(resumo['valor'].sum())}</span></div>")
+        if not gdls:
+            st.caption("Nenhum usuário GDL ativo com e-mail cadastrado (Bases e usuários).")
+        elif resumo.empty:
+            st.caption("Nenhuma base do filtro sem devolver com pendência neste mês.")
+        elif st.button(f"Enviar resumo de {mes_rot} para os GDL", icon=":material/forward_to_inbox:",
+                       key="ad-ac-gdl"):
+            linhas = [{"sigla": r["sigla"], "nome": r["nome"] if r["nome"] != "—" else "", "situacao": r["sit"],
+                       "sem_devolver": "nunca devolveu" if r["n_dev"] == 0 else f"{int(r['dias'])} dias",
+                       **{t_: int(r[t_]) for t_ in TIPOS}, "total": int(r["pendente"]), "valor": float(r["valor"])}
+                      for _, r in resumo.sort_values("valor", ascending=False).iterrows()]
+            with st.spinner("Enviando resumo..."):
+                ok, msg = emailer.enviar_resumo_gdl(gdls, mes_rot, f"{prazo:%d/%m/%Y}", linhas)
+            if ok:
+                u = st.session_state.get("usuario") or {}
+                dados.registrar_alerta({
+                    "data": dp.agora_sp().strftime("%Y-%m-%d %H:%M:%S"), "destino": "RESUMO GDL",
+                    "situacao": escolha, "dias_sem_devolver": "", "pendente": int(resumo["pendente"].sum()),
+                    "email": ", ".join(gdls), "enviado_por": u.get("nome", "")})
+                st.success(f"Resumo enviado para {len(gdls)} GDL ({len(linhas)} bases, {dp.fmt_brl(resumo['valor'].sum())}).")
+            else:
+                st.error(msg)
+
 
 def _horas_uteis(ini: pd.Timestamp, fim: pd.Timestamp) -> float:
     """Horas entre dois momentos, sem contar sábados e domingos (prazo de 24h úteis)."""
@@ -2334,6 +2548,8 @@ def render(user: dict, logout) -> None:
             _envios()
         elif pagina == "Indicadores":
             _indicadores()
+        elif pagina == "Acompanhamento":
+            _acompanhamento()
         elif pagina == "Chamados":
             _chamados()
         elif pagina == "Cobranças":

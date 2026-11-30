@@ -29,6 +29,8 @@ ABA_DEV_ITENS = "Devolucoes_Itens"
 ABA_COBRANCAS = "Cobrancas"
 ABA_CONFIG = "Config"
 ABA_CHAMADOS = "Chamados"
+ABA_ALERTAS = "Alertas"
+CAB_ALERTAS = ["data", "destino", "situacao", "dias_sem_devolver", "pendente", "email", "enviado_por"]
 
 CAB_ENVIOS = ["DATA", "tipo", "destino", "total"]
 CAB_USUARIOS = [
@@ -74,7 +76,8 @@ _DEVOLUCAO_ID_LOCK = threading.Lock()
 # Versão de cada aba (no processo). É incrementada sempre que o cache de uma
 # aba é limpo; as camadas de processamento usam esse número como chave de
 # cache, então um DataFrame já processado é descartado assim que a aba muda.
-_VERSOES = {"envios": 0, "usuarios": 0, "devolucoes": 0, "itens": 0, "cobrancas": 0, "config": 0, "chamados": 0}
+_VERSOES = {"envios": 0, "usuarios": 0, "devolucoes": 0, "itens": 0, "cobrancas": 0, "config": 0, "chamados": 0,
+            "alertas": 0}
 # A aba Envios é colada à mão uma vez por dia e tem ~90 mil linhas: relê-la
 # custa alguns segundos. Fica 6 h em cache; depois de colar os envios do dia,
 # use o botão "Atualizar dados" para forçar a releitura na hora.
@@ -532,6 +535,25 @@ def ler_chamados() -> list[dict]:
     return linhas
 
 
+@st.cache_data(ttl=TTL_ABAS, show_spinner=False)
+def ler_alertas() -> list[dict]:
+    """Alertas de devolução enviados às bases (aba Alertas)."""
+    valores = _aba(ABA_ALERTAS, CAB_ALERTAS).get_all_values()
+    linhas = []
+    for i, row in enumerate(valores):
+        if i == 0 or not any(row):
+            continue
+        row = (row + [""] * len(CAB_ALERTAS))[: len(CAB_ALERTAS)]
+        linhas.append(dict(zip(CAB_ALERTAS, [str(c).strip() for c in row])))
+    return linhas
+
+
+def registrar_alerta(alerta: dict) -> None:
+    ws = _aba(ABA_ALERTAS, CAB_ALERTAS)
+    ws.append_row([alerta.get(c, "") for c in CAB_ALERTAS], value_input_option="RAW")
+    limpar_cache("alertas")
+
+
 def marcar_chamado_respondido(numero: str, quando: str, quem: str) -> bool:
     """Grava respondido_em / respondido_por de um chamado (marcação manual no portal).
 
@@ -618,7 +640,7 @@ def set_config(novos: dict):
 
 def limpar_cache(*abas: str):
     """Limpa caches de leitura; sem argumentos limpa todos."""
-    alvos = set(abas) or {"envios", "usuarios", "devolucoes", "itens", "cobrancas", "config", "chamados"}
+    alvos = set(abas) or {"envios", "usuarios", "devolucoes", "itens", "cobrancas", "config", "chamados", "alertas"}
     funcoes = {
         "envios": ler_envios_colunas,
         "usuarios": ler_usuarios,
@@ -627,9 +649,10 @@ def limpar_cache(*abas: str):
         "cobrancas": ler_cobrancas,
         "config": get_config,
         "chamados": ler_chamados,
+        "alertas": ler_alertas,
     }
     # As abas pequenas vêm do mesmo lote: limpar qualquer uma relê o lote.
-    if alvos - {"envios", "chamados"}:
+    if alvos - {"envios", "chamados", "alertas"}:
         _ler_lote.clear()
     if not abas:
         # "Atualizar dados": também reabre as abas (caso tenham sido recriadas).
