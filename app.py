@@ -20,7 +20,9 @@ from streamlit_sidebar import get_base64_image, sidebar
 
 LOGO_LOGIN_PATH = "image_simbolo_lebre.png"
 
-st.set_page_config(page_title="Portal LEVES — Loggi", page_icon="📦", layout="wide")
+_ICONE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "image_simbolo_lebre_azul.png")
+st.set_page_config(page_title="Portal Leves — Loggi",
+                   page_icon=_ICONE if os.path.exists(_ICONE) else "📦", layout="wide")
 from page_1 import page_1  # noqa: E402
 from page_2 import page_2  # noqa: E402
 from page_3 import page_3  # noqa: E402
