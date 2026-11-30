@@ -129,8 +129,8 @@ _CSS = """
 .ad-big .l{font-size:16px;font-weight:700;color:#14213d;margin-top:14px}
 .ad-big .s{font-size:12.5px;font-weight:600;color:#6b7a90;margin-top:6px}
 /* Envios: mesmas medidas dos cartões de Devoluções */
-.ad-big.env{padding:18px 20px 14px;min-height:0;border-radius:20px}
-.ad-big.env .v{font-size:44px;line-height:1.05;letter-spacing:-1px}
+.ad-big.env{padding:16px 20px 14px;min-height:0;border-radius:18px;border-top-width:5px}
+.ad-big.env .v{font-size:32px;line-height:1.1;letter-spacing:-.5px}
 .ad-big.env .l{font-size:13px;font-weight:800;letter-spacing:.06em;margin-top:6px}
 .ad-big.env .s{font-size:12px;margin-top:4px}
 .ad-grade{max-height:640px;overflow:auto;border-radius:12px}
@@ -226,7 +226,7 @@ _CSS = """
 [class*='st-key-ad-dev-form-'] [data-testid='stColumn'] > [data-testid='stVerticalBlock']{height:100%}
 .st-key-ad-dev-card-total{height:100%}
 .dv-nome{font-size:13px;font-weight:800;letter-spacing:.06em;color:#14213d}
-.dv-saldo{font-size:44px;font-weight:800;color:#b42318;line-height:1.05;margin-top:6px;letter-spacing:-1px}
+.dv-saldo{font-size:32px;font-weight:800;color:#b42318;line-height:1.1;margin-top:6px;letter-spacing:-.5px}
 .dv-saldo.zero{color:#0f7b5f}.dv-saldo.valor{font-size:clamp(24px,2.2vw,34px);white-space:nowrap}
 .dv-sub{font-size:12px;font-weight:600;color:#6b7a90;margin:4px 0 10px}
 .dv-ok{display:inline-block;background:#e3f6ee;color:#0f7b5f;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700}
