@@ -227,9 +227,11 @@ def _confirmar(dev: dict, itens: list[dict], recebidos: dict | None, quem: str):
     total_receb = sum(int(v) for v in recebidos.values())
     status = dp.STATUS_DIVERGENTE if divergente else dp.STATUS_CONFERIDO
 
-    dados.atualizar_itens_recebidos(dev["id"], recebidos)
-    dados.atualizar_devolucao(
+    # Uma leitura leve + uma gravação em lote (antes: 2 leituras completas e
+    # uma gravação por célula, o que levava mais de 1 minuto por recebimento).
+    dados.registrar_recebimento(
         dev["id"],
+        recebidos,
         {
             "status": status,
             "total_recebido": total_receb,

@@ -434,6 +434,46 @@ def atualizar_itens_recebidos(id_dev: str, recebidos: dict):
     limpar_cache("itens")
 
 
+def registrar_recebimento(id_dev: str, recebidos: dict, campos: dict) -> None:
+    """Grava um recebimento inteiro com 2 chamadas à API (antes eram 9).
+
+    1 leitura leve: só as colunas de ID (Devolucoes!A e Devolucoes_Itens!A:B),
+      para achar as linhas;
+    1 gravação: o cabeçalho (status, total, data, quem) e a qtd_recebida de
+      cada insumo, tudo no mesmo values_batch_update.
+    Cada chamada à planilha (pesada, com fórmulas) custa alguns segundos;
+    gravar célula a célula deixava o recebimento passando de 1 minuto.
+    """
+    from gspread.utils import rowcol_to_a1
+
+    ss = _planilha()
+    resp = ss.values_batch_get([f"'{ABA_DEVOLUCOES}'!A:A", f"'{ABA_DEV_ITENS}'!A:B"])
+    faixas = resp.get("valueRanges", [])
+    ids_dev = faixas[0].get("values", []) if len(faixas) > 0 else []
+    ids_itens = faixas[1].get("values", []) if len(faixas) > 1 else []
+
+    linha_dev = next((i + 1 for i, r in enumerate(ids_dev)
+                      if i > 0 and r and str(r[0]).strip() == id_dev), None)
+    if linha_dev is None:
+        raise ValueError(f"Devolução {id_dev} não encontrada na planilha.")
+
+    dados_upd = [
+        {"range": f"'{ABA_DEVOLUCOES}'!{rowcol_to_a1(linha_dev, _col(CAB_DEVOLUCOES, nome))}", "values": [[val]]}
+        for nome, val in campos.items()
+    ]
+    col_qtd = _col(CAB_DEV_ITENS, "qtd_recebida")
+    for i, r in enumerate(ids_itens):
+        if i == 0 or not r or str(r[0]).strip() != id_dev:
+            continue
+        tipo = str(r[1]).strip().upper() if len(r) > 1 else ""
+        if tipo in recebidos:
+            dados_upd.append({"range": f"'{ABA_DEV_ITENS}'!{rowcol_to_a1(i + 1, col_qtd)}",
+                              "values": [[recebidos[tipo]]]})
+
+    ss.values_batch_update({"valueInputOption": "USER_ENTERED", "data": dados_upd})
+    limpar_cache("devolucoes", "itens")
+
+
 @st.cache_data(ttl=TTL_ABAS, show_spinner=False)
 def ler_cobrancas() -> list[dict]:
     """Lê as cobranças registradas (itens já baixados por cobrança)."""
