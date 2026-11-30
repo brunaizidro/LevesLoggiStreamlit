@@ -1325,6 +1325,156 @@ def _limpar_filtros_pend() -> None:
         st.session_state.pop(k, None)
 
 
+def _nomes_operacao() -> dict:
+    """Sigla normalizada -> nome da operação (cadastro de usuários de operação)."""
+    nomes = {}
+    for u in dados.ler_usuarios():
+        if str(u.get("perfil", "")).lower() in ("admin", "gdl", "recebimento"):
+            continue
+        sig = dp._normalizar(u.get("destino", ""))
+        if sig and sig != "*" and (sig not in nomes or u.get("ativo")):
+            nomes[sig] = str(u.get("nome", "")).strip()
+    return nomes
+
+
+def _excel_pendencias_insumos(v: pd.DataFrame, tipos: list[str], titulo: str, subtitulo: str) -> bytes:
+    """Pendências por base, insumo a insumo: enviado × devolvido × pendente.
+
+    Montserrat, tudo centralizado, cabeçalho agrupado por insumo e linha de total.
+    """
+    import io
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    nomes = _nomes_operacao()
+    linhas = []
+    for dest, g in v.groupby("destino"):
+        if int(g["cobravel"].sum()) <= 0:  # só bases com pendência
+            continue
+        lin = {"sigla": str(dest), "operacao": nomes.get(dp._normalizar(dest), "") or "—"}
+        for t in tipos:
+            gt = g[g["tipo"] == t]
+            lin[(t, "env")] = int(gt["enviado"].sum())
+            lin[(t, "dev")] = int(gt["devolvido"].sum())
+            lin[(t, "pen")] = int(gt["cobravel"].sum())
+        lin["env"] = int(g["enviado"].sum())
+        lin["dev"] = int(g["devolvido"].sum())
+        lin["pen"] = int(g["cobravel"].sum())
+        lin["valor"] = float(g["valor"].sum())
+        linhas.append(lin)
+    linhas.sort(key=lambda x: (-x["valor"], -x["pen"]))
+
+    F = "Montserrat"
+    azul, azul_claro, azul_bg = "006AFF", "EAF3FF", "F5F9FF"
+    texto, cinza = "14213D", "66728A"
+    meio = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    fino = Side(style="thin", color="E3E9F2")
+    borda = Border(bottom=fino)
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Pendências"
+    ws.sheet_view.showGridLines = False
+
+    grupos = [(NOME[t].upper(), t) for t in tipos] + [("TOTAL", None)]
+    n_cols = 2 + 3 * len(grupos) + 1
+    ult = get_column_letter(n_cols)
+
+    ws.merge_cells(f"A1:{ult}1")
+    ws["A1"] = titulo
+    ws["A1"].font = Font(name=F, bold=True, size=15, color=texto)
+    ws.merge_cells(f"A2:{ult}2")
+    ws["A2"] = subtitulo
+    ws["A2"].font = Font(name=F, size=10, color=cinza)
+    for cel in ("A1", "A2"):
+        ws[cel].alignment = Alignment(horizontal="center", vertical="center")
+    ws.row_dimensions[1].height = 26
+
+    # cabeçalho agrupado (linhas 4 e 5)
+    cab_cor = PatternFill("solid", fgColor=azul)
+    sub_cor = PatternFill("solid", fgColor=azul_claro)
+    for col, rot in ((1, "Sigla"), (2, "Operação"), (n_cols, "Valor pendente (R$)")):
+        ws.merge_cells(start_row=4, start_column=col, end_row=5, end_column=col)
+        c = ws.cell(row=4, column=col, value=rot)
+        c.font = Font(name=F, bold=True, color="FFFFFF")
+        c.fill = cab_cor
+        c.alignment = meio
+        ws.cell(row=5, column=col).fill = cab_cor
+    for i, (rot, _) in enumerate(grupos):
+        c0 = 3 + 3 * i
+        ws.merge_cells(start_row=4, start_column=c0, end_row=4, end_column=c0 + 2)
+        c = ws.cell(row=4, column=c0, value=rot)
+        c.font = Font(name=F, bold=True, color="FFFFFF")
+        c.fill = cab_cor
+        c.alignment = meio
+        for j, sub in enumerate(["Enviado", "Devolvido", "Pendente"]):
+            cs = ws.cell(row=5, column=c0 + j, value=sub)
+            cs.font = Font(name=F, bold=True, size=9.5, color=("B42318" if sub == "Pendente" else texto))
+            cs.fill = sub_cor
+            cs.alignment = meio
+            ws.cell(row=4, column=c0 + j).fill = cab_cor
+    ws.row_dimensions[4].height = 22
+    ws.row_dimensions[5].height = 20
+
+    def escrever(r: int, lin: dict, total: bool = False):
+        vals = [lin["sigla"], lin["operacao"]]
+        for _, t in grupos:
+            if t is None:
+                vals += [lin["env"], lin["dev"], lin["pen"]]
+            else:
+                vals += [lin[(t, "env")], lin[(t, "dev")], lin[(t, "pen")]]
+        vals.append(lin["valor"])
+        for ci, val in enumerate(vals, start=1):
+            c = ws.cell(row=r, column=ci, value=val)
+            eh_pend = ci > 2 and ci < n_cols and (ci - 3) % 3 == 2
+            c.font = Font(name=F, bold=total or ci == 1 or eh_pend,
+                          color=("B42318" if eh_pend else (azul if ci == 1 and not total else texto)))
+            c.alignment = meio
+            c.border = borda
+            if ci > 2:
+                c.number_format = '"R$" #,##0.00' if ci == n_cols else "#,##0"
+            if total:
+                c.fill = PatternFill("solid", fgColor=azul_claro)
+            elif r % 2 == 0:
+                c.fill = PatternFill("solid", fgColor=azul_bg)
+
+    r = 6
+    for lin in linhas:
+        escrever(r, lin)
+        r += 1
+    if linhas:
+        tot = {"sigla": "TOTAL", "operacao": f"{len(linhas)} base(s)"}
+        for k in [k for k in linhas[0] if k not in ("sigla", "operacao")]:
+            tot[k] = sum(x[k] for x in linhas)
+        escrever(r, tot, total=True)
+        ws.row_dimensions[r].height = 22
+
+    larguras = [10, 42] + [12] * (3 * len(grupos)) + [20]
+    for i, w in enumerate(larguras, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.freeze_panes = "C6"
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _estilo_montserrat(ws) -> None:
+    """Montserrat e conteúdo centralizado em todas as células da aba."""
+    from copy import copy
+
+    from openpyxl.styles import Alignment
+
+    for row in ws.iter_rows():
+        for c in row:
+            f = copy(c.font)
+            f.name = "Montserrat"
+            c.font = f
+            c.alignment = Alignment(horizontal="center", vertical="center")
+
+
 def _excel_pendencias(por_base: pd.DataFrame, detalhe: pd.DataFrame, titulo: str) -> bytes:
     import io
 
@@ -1343,6 +1493,7 @@ def _excel_pendencias(por_base: pd.DataFrame, detalhe: pd.DataFrame, titulo: str
                 c.fill = PatternFill("solid", fgColor="006AFF")
             for i, col in enumerate(df.columns, start=1):
                 ws.column_dimensions[get_column_letter(i)].width = max(12, len(str(col)) + 4)
+            _estilo_montserrat(ws)
     return buf.getvalue()
 
 
@@ -1492,14 +1643,11 @@ def _pendencias() -> None:
                    + "".join(f"<td>{_fmt(tot[t])}</td>" for t in tipos) + f"<td>{dp.fmt_brl(tot['valor'])}</td><td></td><td></td></tr>")
             _md("<div class='ad-grade'><table class='ad-t2'><thead><tr>" + "".join(f"<th>{_e(c)}</th>" for c in cab)
                 + f"</tr></thead><tbody>{corpo}{rod}</tbody></table></div>")
-            exp_base = por_base.reset_index().rename(columns={"destino": "Base", "enviado": "Enviado", "recebido": "Recebido no CD",
-                                                             "pendente": "Pendente", "valor": "Valor pendente (R$)", "taxa": "% devolvido",
-                                                             **{t: f"{NOME[t]} pendentes" for t in tipos}})
-            exp_base["E-mail"] = exp_base["Base"].map(lambda d: ", ".join(emails.get(d, [])))
-            exp_det = v.rename(columns={"destino": "Base", "tipo": "Insumo", "enviado": "Enviado", "devolvido": "Recebido no CD",
-                                        "cobrado": "Já cobrado", "cobravel": "Pendente", "valor": "Valor pendente (R$)"}
-                               ).drop(columns=["em_aberto"], errors="ignore")
-            st.download_button("Exportar Excel", _excel_pendencias(exp_base, exp_det, f"Pendências — {comp_rot}"),
+            st.download_button("Exportar Excel",
+                               _excel_pendencias_insumos(
+                                   v, tipos, f"Pendências — {comp_rot}",
+                                   f"Devolvido = recebido no CD · o pendente já desconta devoluções a caminho do CD · "
+                                   f"gerado em {dp.agora_sp():%d/%m/%Y %H:%M}"),
                                file_name=f"pendencias_{mes}.xlsx",
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                icon=":material/download:", key="ad-pd-xlsx")
@@ -1607,6 +1755,7 @@ def _excel_envios(tab: pd.DataFrame, titulo: str) -> bytes:
             if i > 2:
                 for (cel,) in ws.iter_rows(min_row=3, min_col=i, max_col=i):
                     cel.number_format = "#,##0"
+        _estilo_montserrat(ws)
     return buf.getvalue()
 
 
