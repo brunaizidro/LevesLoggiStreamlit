@@ -1901,11 +1901,15 @@ def _pendencias() -> None:
             if c2.button("Enviar e-mail", icon=":material/send:", type="primary", key="ad-pd-mail-btn", width="stretch"):
                 envio = [ops_mail[alvo]] if alvo in ops_mail else com_email
                 ok_n, falhas = 0, []
+                nomes_op = _nomes_operacao()
                 with st.spinner("Enviando e-mails..."):
                     for g in envio:
+                        nome_op = nomes_op.get(dp._normalizar(g["destino"]), "")
                         ok, msg = emailer.enviar_pendencia(
-                            g["emails"][0], g["destino"], g["itens"], g["total"], precos=pr,
-                            competencia_label=comp_rot, destinatarios_adicionais=g["emails"][1:])
+                            g["emails"][0], f"{nome_op} ({g['destino']})" if nome_op else g["destino"],
+                            g["itens"], g["total"], precos=pr,
+                            competencia_label=comp_rot, destinatarios_adicionais=g["emails"][1:],
+                            prazo=f"{prazo:%d/%m/%Y}")
                         if ok:
                             ok_n += 1
                         else:

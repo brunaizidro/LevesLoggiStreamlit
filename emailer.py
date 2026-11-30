@@ -743,46 +743,114 @@ def _tabela_resumo_devolucao(itens: list[dict], precos: dict | None = None) -> t
 
 def corpo_pendencia(
     operacao: str, itens: list[dict], total: int, precos: dict | None = None,
-    competencia_label: str | None = None,
+    competencia_label: str | None = None, prazo: str | None = None,
+    logo_src: str = "cid:logo_loggi",
 ) -> str:
-    tabela, valor_total = _tabela_resumo_devolucao(itens, precos)
+    """E-mail de pendências no mesmo visual dos chamados: cartão branco, faixa
+    azul, logo da Loggi, quadro por insumo e botão para registrar a devolução."""
+    azul, texto, texto2, linha = "#006aff", "#14213d", "#66728a", "#e3e9f2"
+    fonte = "Montserrat,Segoe UI,Arial,Helvetica,sans-serif"
+    precos_norm = {str(k).strip().upper(): float(v or 0) for k, v in (precos or {}).items()}
     competencia = _escape(competencia_label or "mês selecionado")
     link_portal = "https://levesloggiapp-1.streamlit.app/"
-    return f"""
-    <div style="margin:0;padding:24px 10px;background:#f4f7fb;font-family:Montserrat,Arial,Helvetica,sans-serif;color:#172b4d">
-      <div style="max-width:900px;margin:0 auto;background:#fff;border:1px solid #e3eaf4;border-radius:10px;overflow:hidden">
-        <div style="background:#0067fc;padding:22px 28px;text-align:center">
-          <img src="{LOGO_URL}" alt="Loggi" width="96" style="display:block;margin:0 auto 8px;height:auto;filter:brightness(0) invert(1)">
-          <div style="font-family:Montserrat,Arial,sans-serif;font-size:13px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#fff">Portal LEVES</div>
-        </div>
-        <div style="padding:26px 28px">
-          <h2 style="margin:0 0 18px;font-size:22px;color:#172b4d">Acompanhamento de devolução de insumos</h2>
-          <p style="font-size:15px;line-height:1.6">Olá, <b>{_escape(operacao)}</b>.</p>
-          <p style="font-size:15px;line-height:1.6">Este é um comunicado sobre o acompanhamento dos insumos de propriedade da Loggi (sacas, gaylords e pallets) enviados à sua operação. Para a competência <b>{competencia}</b>, consolidamos os volumes enviados e devolvidos para identificar possíveis pendências.</p>
-          {tabela}
-          <div style="margin:18px 0;padding:14px 16px;background:#fff5f4;border-left:4px solid #e53935;border-radius:4px;font-size:15px"><b>Valor total pendente de devolução: {_brl(valor_total)}</b></div>
-          <div style="text-align:center;margin:24px 0 28px"><a href="{link_portal}" style="display:inline-block;background:#00baff;color:#fff;text-decoration:none;font-family:Montserrat,Arial,sans-serif;font-weight:bold;padding:14px 28px;border-radius:5px">Formalizar Devolução Aqui</a></div>
-          <p style="font-size:14px;line-height:1.6">Solicitamos a regularização desta pendência o quanto antes, para evitar descontos. Caso haja divergências nos números ou dificuldades no processo, entre em contato pelo e-mail <a href="mailto:materiais@loggi.com" style="color:#0067fc">materiais@loggi.com</a>, para que possamos realizar os ajustes antes do desconto.</p>
-          <p style="font-size:14px;line-height:1.6">Contamos com o apoio de todos para que as devoluções ocorram dentro do prazo e em conformidade com as orientações do processo.</p>
-          <div style="border-top:1px solid #e3eaf4;padding-top:14px;margin-top:24px;color:#6b778c;font-size:12px">Comunicado automático do Portal LEVES · Loggi</div>
-        </div>
-      </div>
+
+    th = (f"font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em;"
+          f"padding:10px 8px;border-bottom:1px solid {linha}")
+    td = f"padding:12px 8px;border-bottom:1px solid {linha};font-size:14px;color:{texto};text-align:center"
+    linhas, tot_env, tot_dev, tot_pen, tot_val = "", 0, 0, 0, 0.0
+    ordem = {"SACA": 0, "GAYLORD": 1, "PALLET": 2}
+    for it in sorted(itens, key=lambda i: ordem.get(str(i.get("tipo", "")).strip().upper(), 9)):
+        tipo = str(it.get("tipo", "")).strip().upper()
+        env, dev, pen = int(it.get("enviado", 0) or 0), int(it.get("devolvido", 0) or 0), int(it.get("pendente", 0) or 0)
+        val = pen * precos_norm.get(tipo, 0.0)
+        tot_env, tot_dev, tot_pen, tot_val = tot_env + env, tot_dev + dev, tot_pen + pen, tot_val + val
+        linhas += (f'<tr><td style="{td};text-align:left"><span style="background:#eaf3ff;color:{azul};border-radius:999px;'
+                   f'padding:4px 10px;font-size:12px;font-weight:700">{_escape(tipo)}</span></td>'
+                   f'<td style="{td}">{_fmt(env)}</td><td style="{td}">{_fmt(dev)}</td>'
+                   f'<td style="{td};color:#b42318;font-weight:800">{_fmt(pen)}</td>'
+                   f'<td style="{td};font-weight:700">{_brl(val)}</td></tr>')
+    linhas += (f'<tr><td style="{td};text-align:left;font-weight:800;border-bottom:0">Total</td>'
+               f'<td style="{td};font-weight:800;border-bottom:0">{_fmt(tot_env)}</td>'
+               f'<td style="{td};font-weight:800;border-bottom:0">{_fmt(tot_dev)}</td>'
+               f'<td style="{td};font-weight:800;color:#b42318;border-bottom:0">{_fmt(tot_pen)}</td>'
+               f'<td style="{td};font-weight:800;border-bottom:0">{_brl(tot_val)}</td></tr>')
+    prazo_html = (f'<span style="display:inline-block;background:#fff4d6;color:#9a6700;border-radius:999px;padding:5px 12px;'
+                  f'font-size:12px;font-weight:700;margin-left:6px">Prazo para devolver: {_escape(prazo)}</span>') if prazo else ""
+
+    return f"""<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#f3f6fa">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6fa;padding:28px 12px;font-family:{fonte}">
+<tr><td align="center">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid {linha}">
+  <tr><td style="height:6px;background:{azul};background-image:linear-gradient(90deg,#00baff,#006aff);font-size:0;line-height:0">&nbsp;</td></tr>
+  <tr><td style="padding:26px 32px 8px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      <td style="vertical-align:middle"><img src="{logo_src}" alt="Loggi" height="30" style="display:block;height:30px;border:0"></td>
+      <td align="right" style="vertical-align:middle;font-size:11px;font-weight:700;color:#8a96aa;letter-spacing:.08em;text-transform:uppercase">Portal Leves · Materiais</td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:18px 32px 4px">
+    <span style="display:inline-block;background:#fdecec;color:#b42318;border-radius:999px;padding:5px 12px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase">Pendência de devolução</span>{prazo_html}
+    <div style="font-size:22px;font-weight:800;color:{texto};margin:14px 0 6px;letter-spacing:-.3px">Olá, {_escape(operacao)}</div>
+    <div style="font-size:14px;line-height:1.65;color:{texto2}">Consolidamos os insumos da Loggi (sacas, gaylords e pallets) enviados à sua operação
+      na competência <b style="color:{texto}">{competencia}</b> e o que já foi devolvido. Ainda há itens pendentes de devolução:</div>
+  </td></tr>
+  <tr><td style="padding:18px 32px 0">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid {linha};border-radius:12px;border-collapse:separate">
+      <tr><th style="{th};text-align:left">Insumo</th><th style="{th}">Enviados</th><th style="{th}">Devolvidos</th>
+          <th style="{th}">Pendentes</th><th style="{th}">Valor</th></tr>
+      {linhas}
+    </table>
+  </td></tr>
+  <tr><td style="padding:16px 32px 0">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff5f4;border-radius:12px"><tr>
+      <td style="padding:14px 18px;font-size:13px;color:#7a271a">Valor total pendente de devolução</td>
+      <td align="right" style="padding:14px 18px;font-size:20px;font-weight:800;color:#b42318">{_brl(tot_val)}</td>
+    </tr></table>
+  </td></tr>
+  <tr><td align="center" style="padding:24px 32px 6px">
+    <a href="{link_portal}" style="display:inline-block;background:{azul};color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:13px 26px;border-radius:10px">Registrar devolução no portal</a>
+  </td></tr>
+  <tr><td style="padding:16px 32px 0;font-size:13px;line-height:1.65;color:{texto2}">
+    Regularize a devolução o quanto antes para evitar descontos. Se os números não baterem com o que você tem na base,
+    responda este e-mail ou abra um chamado no portal que ajustamos antes do desconto.
+  </td></tr>
+  <tr><td style="padding:22px 32px 26px">
+    <div style="border-top:1px solid {linha};padding-top:14px;font-size:11px;color:#97a2b4;line-height:1.6">
+      Comunicado automático do Portal Leves · Loggi.
     </div>
-    """
+  </td></tr>
+</table>
+</td></tr></table></body></html>"""
 
 
 def enviar_pendencia(
     destinatario: str, operacao: str, itens: list[dict], total: int,
     precos: dict | None = None, competencia_label: str | None = None,
-    destinatarios_adicionais: list[str] | None = None,
+    destinatarios_adicionais: list[str] | None = None, prazo: str | None = None,
 ) -> tuple[bool, str]:
-    assunto_comp = f" — {competencia_label}" if competencia_label else ""
-    corpo = corpo_pendencia(operacao, itens, total, precos, competencia_label)
+    logo = _logo_loggi()
+    corpo = corpo_pendencia(operacao, itens, total, precos, competencia_label, prazo,
+                            logo_src="cid:logo_loggi" if logo else LOGO_URL)
+    texto = "\n".join(
+        [f"Olá, {operacao}.", "",
+         f"Pendência de devolução de insumos — competência {competencia_label or ''}"
+         + (f" (prazo {prazo})" if prazo else "") + ":"]
+        + [f"- {str(i.get('tipo', '')).title()}: {_fmt(i.get('pendente', 0))} pendente(s)" for i in itens]
+        + ["", "Registre a devolução no portal: https://levesloggiapp-1.streamlit.app/",
+           "Se os números não baterem, responda este e-mail.", "Portal Leves · Loggi"])
+    # Assunto curto: sigla, competência e prazo (o nome completo da operação vai no corpo).
+    import re as _re
+    m = _re.search(r"\(([^()]+)\)\s*$", str(operacao))
+    sigla = m.group(1) if m else str(operacao)
+    assunto = "Pendência de devolução · " + " · ".join(
+        x for x in [sigla, competencia_label, f"prazo {prazo}" if prazo else ""] if x) + " | Portal Leves"
     return enviar_email(
         destinatario,
-        f"Pendência de devolução de insumos | {operacao} | LOGGI",
+        assunto,
         corpo,
         destinatarios_adicionais=destinatarios_adicionais,
+        corpo_texto=texto,
+        imagens_inline=[("logo_loggi", logo, "image/png")] if logo else None,
     )
 
 
