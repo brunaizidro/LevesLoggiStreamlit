@@ -163,6 +163,17 @@ _CSS = """
 .ch-t td.n{font-weight:800;white-space:nowrap}.ch-t td.d{color:#66728a;white-space:nowrap}
 .ch-t td.m{color:#4a5a75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ch-t td.o{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.ch-cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:6px 0 4px}
+.ch-card{background:#fff;border:1px solid var(--linha);border-radius:14px;padding:14px 16px}
+.ch-card .l{font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em}
+.ch-card .v{font-size:26px;font-weight:800;color:#14213d;line-height:1.15;margin-top:6px;letter-spacing:-.5px}
+.ch-card .v small{font-size:13px;font-weight:700;color:#66728a;margin-left:3px}
+.ch-card .s{font-size:12px;font-weight:600;color:#8a96aa;margin-top:2px}
+.ch-card.az .v{color:#0050c8}.ch-card.am .v{color:#b54708}.ch-card.vd .v{color:#0f7b5f}
+.ch-sel{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700}
+.ch-sel.sim{background:#e5f6ec;color:#0f7b5f}.ch-sel.nao{background:#fff4d6;color:#9a6700}.ch-sel.anx{background:#eaf3ff;color:#0050c8}
+.ch-t td.c{text-align:center}.ch-t th.c{text-align:center}
+@media (max-width:1100px){.ch-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .ad-big .d{font-size:12.5px;font-weight:700;margin-top:8px}.ad-big .d.up{color:#0f7b5f}.ad-big .d.down{color:#b42318}.ad-big .d.neu{color:#6b7a90}
 .env-saldo{display:flex;align-items:center;gap:14px;background:#fff8e6;border:1px solid #f6dfa4;border-radius:16px;padding:14px 20px;color:#7a5200;font-size:14px}
 .env-saldo b{font-weight:800}.env-saldo .ic{width:38px;height:38px;flex:0 0 38px;border-radius:12px;background:#ffefc2;display:flex;align-items:center;justify-content:center}
@@ -1218,99 +1229,189 @@ def _indicadores() -> None:
 # telas existentes encaixadas
 # ---------------------------------------------------------------------------
 
+def _horas_uteis(ini: pd.Timestamp, fim: pd.Timestamp) -> float:
+    """Horas entre dois momentos, sem contar sábados e domingos (prazo de 24h úteis)."""
+    if pd.isna(ini) or pd.isna(fim) or fim <= ini:
+        return 0.0
+    total = 0.0
+    dia = ini.normalize()
+    while dia <= fim:
+        if dia.weekday() < 5:
+            a, b = max(ini, dia), min(fim, dia + pd.Timedelta(days=1))
+            if b > a:
+                total += (b - a).total_seconds() / 3600
+        dia += pd.Timedelta(days=1)
+    return total
+
+
+def _fmt_horas(h: float) -> str:
+    if h < 1:
+        return f"{max(1, round(h * 60))} min"
+    if h < 48:
+        return f"{h:.1f} h".replace(".", ",")
+    return f"{h / 24:.1f} dias".replace(".", ",")
+
+
+def _limpar_filtros_ch() -> None:
+    for k in ("ad-ch-busca", "ad-ch-periodo", "ad-ch-base", "ad-ch-sit"):
+        st.session_state.pop(k, None)
+
+
 def _chamados() -> None:
-    """Central de chamados: números pequenos no topo e a lista como protagonista."""
-    _titulo_grande("Chamados", "Dúvidas abertas pelas bases no portal.")
+    """Indicadores dos chamados: abertos, respondidos, aguardando e tempo de resposta."""
+    _titulo_grande("Chamados", "Dúvidas abertas pelas bases no portal e o tempo de resposta do time.")
     df = pd.DataFrame(dados.ler_chamados())
     if df.empty:
         _md("<div class='dv-vazio'><b>Nenhum chamado registrado ainda.</b>"
             "<span>Os chamados abertos pelo portal aparecem aqui.</span></div>")
         return
+    for c in ("respondido_em", "respondido_por", "anexos"):
+        if c not in df.columns:
+            df[c] = ""
     df["dt"] = pd.to_datetime(df["data"], errors="coerce")
+    df["dt_resp"] = pd.to_datetime(df["respondido_em"], errors="coerce")
     df = df.dropna(subset=["dt"]).sort_values("dt", ascending=False)
     df["dia"] = df["dt"].dt.normalize()
+    df["respondido"] = df["dt_resp"].notna()
+    df["horas"] = [_horas_uteis(a, b) if r else None for a, b, r in zip(df["dt"], df["dt_resp"], df["respondido"])]
+    df["tem_anexo"] = df["anexos"].astype(str).str.strip().ne("") & ~df["anexos"].astype(str).str.strip().isin(["0", "Não", "nao"])
     hoje = dp.agora_sp().normalize()
 
-    # ---- Selos do topo ----
-    n_hoje = int((df["dia"] == hoje).sum())
-    sem = df[df["dia"] > hoje - pd.Timedelta(days=7)]
-    ant = df[(df["dia"] > hoje - pd.Timedelta(days=14)) & (df["dia"] <= hoje - pd.Timedelta(days=7))]
-    var = ""
-    if len(ant):
-        pct = 100 * (len(sem) - len(ant)) / len(ant)
-        if abs(pct) >= 1:  # mais chamados = pior (vermelho); menos = melhor (verde)
-            var = f"<span class='{'up' if pct > 0 else 'down'}'>{'▲' if pct > 0 else '▼'} {abs(pct):.0f}%</span>"
-    mes_ini = hoje.replace(day=1)
-    n_mes = int((df["dia"] >= mes_ini).sum())
-    ult30 = df[df["dia"] > hoje - pd.Timedelta(days=30)]
-    top = ult30[ult30["base"] != ""]["base"].value_counts().head(3)
-    top_txt = " · ".join(top.index) if not top.empty else "—"
-    _md("<div class='ch-pills'>"
-        f"<span class='ch-pill az'>Hoje<b>{_fmt(n_hoje)}</b></span>"
-        f"<span class='ch-pill'>Últimos 7 dias<b>{_fmt(len(sem))}</b>{var}</span>"
-        f"<span class='ch-pill'>{_e(dp.rotulo_mes(hoje.strftime('%Y-%m')).split('/')[0])}<b>{_fmt(n_mes)}</b></span>"
-        f"<span class='ch-pill'>Mais chamados (30 dias)<b>{_e(top_txt)}</b></span>"
-        "</div>")
-
-    # ---- Mini linha dos últimos 30 dias ----
-    dias30 = pd.date_range(hoje - pd.Timedelta(days=29), hoje)
-    cont = df.groupby("dia").size().reindex(dias30, fill_value=0)
-    maior = max(int(cont.max()), 1)
-    barras = "".join(
-        f"<span class='{'z' if q == 0 else ('fds' if d.weekday() >= 5 else '')}' "
-        f"style='height:{max(2, 42 * q / maior):.0f}px' title='{d:%d/%m}: {q} chamado(s)'></span>"
-        for d, q in cont.items())
-    _md(f"<div class='ch-spark'>{barras}</div>"
-        f"<div class='ch-spark-l'><span>{dias30[0]:%d/%m}</span><span>chamados por dia · últimos 30 dias</span>"
-        f"<span>{dias30[-1]:%d/%m}</span></div>")
-
-    # ---- Filtros da lista ----
+    # ---- Filtros (movem os cards, o gráfico e a tabela) ----
     meses = sorted(df["dt"].dt.strftime("%Y-%m").unique(), reverse=True)
-    opcoes = ["Últimos 30 dias"] + [dp.rotulo_mes(m) for m in meses] + ["Todo o período"]
-    st.write("")
+    opcoes = ["Todo o período", "Últimos 30 dias"] + [dp.rotulo_mes(m) for m in meses]
+    bases = sorted([b for b in df["base"].unique() if b], key=str.lower)
     with st.container(key="ad-box-ch-filtros"):
-        f = st.columns([2.4, 1.2], gap="small", vertical_alignment="bottom")
-        busca = f[0].text_input("Buscar", placeholder="Número, base, operação ou trecho da mensagem",
-                                key="ad-ch-busca", icon=":material/search:")
-        periodo = f[1].selectbox("Período", opcoes, index=0, key="ad-ch-periodo")
+        f = st.columns([1.2, 1.4, 1.2, 1.8, 0.9], gap="small", vertical_alignment="bottom")
+        periodo = f[0].selectbox("Período", opcoes, index=0, key="ad-ch-periodo")
+        base_sel = f[1].multiselect("Base", bases, default=[], key="ad-ch-base", placeholder="Todas as bases")
+        sit = f[2].selectbox("Situação", ["Todos", "Aguardando resposta", "Respondidos"], key="ad-ch-sit")
+        busca = f[3].text_input("Buscar", placeholder="Número, operação ou mensagem", key="ad-ch-busca")
+        with f[4]:
+            st.button("Limpar filtros", icon=":material/filter_alt_off:", key="ad-ch-limpar",
+                      on_click=_limpar_filtros_ch, width="stretch")
+    v = df
     if periodo == "Últimos 30 dias":
-        v = ult30
-    elif periodo == "Todo o período":
-        v = df
-    else:
+        v = v[v["dia"] > hoje - pd.Timedelta(days=30)]
+    elif periodo != "Todo o período":
         m = dict(zip([dp.rotulo_mes(x) for x in meses], meses))[periodo]
-        v = df[df["dt"].dt.strftime("%Y-%m") == m]
+        v = v[v["dt"].dt.strftime("%Y-%m") == m]
+    if base_sel:
+        v = v[v["base"].isin(base_sel)]
     if busca:
         b = dp._normalizar(busca)
         alvo = (v["numero"] + " " + v["base"] + " " + v["nome"] + " " + v["mensagem"]).map(dp._normalizar)
         v = v[alvo.str.contains(b, regex=False)]
+    v_cards = v  # os cards consideram período, base e busca; a situação filtra só a lista
+    if sit == "Aguardando resposta":
+        v = v[~v["respondido"]]
+    elif sit == "Respondidos":
+        v = v[v["respondido"]]
 
-    # ---- Lista ----
+    # ---- Cards pequenos ----
+    n = len(v_cards)
+    resp = v_cards[v_cards["respondido"]]
+    aguard = n - len(resp)
+    media = float(resp["horas"].mean()) if len(resp) else None
+    no_prazo = 100 * float((resp["horas"] <= 24).mean()) if len(resp) else None
+    pico = v_cards.groupby("dia").size()
+    pico_txt = f"pico: {int(pico.max())} em {pico.idxmax():%d/%m}" if len(pico) else ""
+    cards = [
+        ("az", "Abertos", _fmt(n), pico_txt),
+        ("vd", "Respondidos", _fmt(len(resp)), f"{100 * len(resp) / n:.0f}% do total".replace(".", ",") if n else ""),
+        ("am" if aguard else "", "Aguardando resposta", _fmt(aguard), "sem resposta no e-mail"),
+        ("", "Tempo médio de resposta", _fmt_horas(media) if media is not None else "—", "em horas úteis"),
+        ("", "Respondidos em até 24h úteis", f"{no_prazo:.0f}%" if no_prazo is not None else "—", "prazo combinado com as bases"),
+    ]
+    _md("<div class='ch-cards'>" + "".join(
+        f"<div class='ch-card {c}'><div class='l'>{_e(l)}</div><div class='v'>{val}</div><div class='s'>{_e(sub)}</div></div>"
+        for c, l, val, sub in cards) + "</div>")
+
+    # ---- Chamados por dia (compacto): respondidos e aguardando ----
+    st.write("")
+    with st.container(key="ad-box-ch-graf"):
+        _md(f"<div class='ad-tit'>Chamados por dia<span>{_e(periodo)}</span></div>")
+        if v_cards.empty:
+            _md("<div class='ad-vazio'>Nenhum chamado para esse filtro.</div>")
+        else:
+            ini_g = v_cards["dia"].min()
+            if periodo == "Últimos 30 dias":
+                ini_g = hoje - pd.Timedelta(days=29)
+            dias = pd.date_range(ini_g, max(v_cards["dia"].max(), hoje if periodo == "Últimos 30 dias" else v_cards["dia"].max()))
+            r_dia = v_cards[v_cards["respondido"]].groupby("dia").size().reindex(dias, fill_value=0)
+            a_dia = v_cards[~v_cards["respondido"]].groupby("dia").size().reindex(dias, fill_value=0)
+            fig = go.Figure()
+            fig.add_trace(go.Bar(x=dias, y=r_dia.values, name="Respondidos", marker=dict(color="#006aff", line=dict(width=0)),
+                                 hovertemplate="%{x|%d/%m}: %{y} respondido(s)<extra></extra>"))
+            fig.add_trace(go.Bar(x=dias, y=a_dia.values, name="Aguardando", marker=dict(color="#f5b544", line=dict(width=0)),
+                                 hovertemplate="%{x|%d/%m}: %{y} aguardando<extra></extra>"))
+            fig = _layout_plotly(fig, 170)
+            fig.update_layout(barmode="stack", bargap=0.25, margin=dict(l=4, r=4, t=26, b=4),
+                              font=dict(family="Montserrat, sans-serif", size=11, color="#5b6b82"),
+                              legend=dict(orientation="h", y=1.25, x=1, xanchor="right", traceorder="normal",
+                                          font=dict(family="Montserrat, sans-serif", size=11, color="#14213d")),
+                              hovermode="x unified")
+            fig.update_xaxes(tickformat="%d/%m", showgrid=False, showline=False, zeroline=False, ticks="",
+                             tickfont=dict(family="Montserrat, sans-serif", size=10, color="#8a96aa"))
+            fig.update_yaxes(visible=False, showgrid=False, zeroline=False, rangemode="tozero")
+            st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+
+    # ---- Tabela ----
     st.write("")
     with st.container(key="ad-box-ch-lista"):
         _md(f"<div class='ad-tit'>Chamados<span>{_fmt(len(v))} no filtro · mais recentes primeiro</span></div>")
         if v.empty:
             _md("<div class='ad-vazio'>Nenhum chamado para esse filtro.</div>")
         else:
-            mostrar = v.head(100)
-            linhas = "".join(
-                f"<tr><td class='n'>{_e(r['numero'])}</td><td class='d'>{r['dt']:%d/%m %H:%M}</td>"
-                f"<td>{'<span class=ad-mes>' + _e(r['base']) + '</span>' if r['base'] else '—'}</td>"
-                f"<td class='o' title='{_e(r['nome'])}'>{_e(r['nome'])}</td>"
-                f"<td class='m' title='{_e(r['mensagem'])}'>{_e(r['mensagem'])}</td></tr>"
-                for _, r in mostrar.iterrows())
-            _md("<table class='ch-t'><colgroup><col style='width:110px'><col style='width:110px'><col style='width:80px'>"
-                "<col style='width:30%'><col></colgroup><thead><tr><th>Chamado</th><th>Aberto em</th><th>Base</th>"
-                f"<th>Operação</th><th>Mensagem</th></tr></thead><tbody>{linhas}</tbody></table>")
-            if len(v) > 100:
-                st.caption(f"Mostrando os 100 mais recentes de {_fmt(len(v))}. Use a busca ou exporte o Excel para ver todos.")
-        exp = v.assign(**{"Aberto em": v["dt"].dt.strftime("%d/%m/%Y %H:%M")})[
-            ["numero", "Aberto em", "base", "nome", "email", "origem", "mensagem"]].rename(
-            columns={"numero": "Chamado", "base": "Base", "nome": "Operação", "email": "E-mail",
-                     "origem": "Origem", "mensagem": "Mensagem"})
-        por_base = (v[v["base"] != ""].groupby("base").size().sort_values(ascending=False)
-                    .reset_index(name="Chamados").rename(columns={"base": "Base"}))
-        st.download_button("Exportar Excel", _excel_pendencias(por_base, exp, f"Chamados — {periodo}"),
+            def linha(r) -> str:
+                if r["respondido"]:
+                    resp_html = (f"<span class='ch-sel sim' title='Respondido em {r['dt_resp']:%d/%m/%Y %H:%M}"
+                                 f"{' por ' + _e(r['respondido_por']) if r['respondido_por'] else ''}'>Sim</span>")
+                    tempo = _fmt_horas(r["horas"])
+                else:
+                    resp_html, tempo = "<span class='ch-sel nao'>Não</span>", "—"
+                anexo = "<span class='ch-sel anx'>Anexo</span>" if r["tem_anexo"] else "—"
+                return (f"<tr><td class='n'>{_e(r['numero'])}</td><td class='d'>{r['dt']:%d/%m/%Y %H:%M}</td>"
+                        f"<td>{'<span class=ad-mes>' + _e(r['base']) + '</span>' if r['base'] else '—'}</td>"
+                        f"<td class='o' title='{_e(r['nome'])}'>{_e(r['nome'])}</td>"
+                        f"<td class='m' title='{_e(r['mensagem'])}'>{_e(r['mensagem'])}</td>"
+                        f"<td class='c'>{anexo}</td><td class='c'>{resp_html}</td><td class='c d'>{tempo}</td></tr>")
+            _md("<table class='ch-t'><colgroup><col style='width:100px'><col style='width:132px'><col style='width:74px'>"
+                "<col style='width:22%'><col><col style='width:82px'><col style='width:118px'><col style='width:92px'></colgroup>"
+                "<thead><tr><th>Chamado</th><th>Aberto em</th><th>Base</th><th>Operação</th><th>Mensagem</th>"
+                "<th class='c'>Anexo</th><th class='c'>Respondido</th><th class='c'>Tempo</th></tr></thead><tbody>"
+                + "".join(linha(r) for _, r in v.head(150).iterrows()) + "</tbody></table>")
+            if len(v) > 150:
+                st.caption(f"Mostrando os 150 mais recentes de {_fmt(len(v))}. Use os filtros ou exporte o Excel para ver todos.")
+
+        # marcar à mão quando a resposta não foi pelo e-mail (ou o script ainda não passou)
+        pend = df[~df["respondido"]]
+        if not pend.empty:
+            c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
+            escolha = c1.selectbox("Marcar como respondido", pend["numero"] + " · " + pend["nome"],
+                                   index=None, placeholder="Escolha um chamado aguardando resposta", key="ad-ch-marcar")
+            if c2.button("Marcar respondido", icon=":material/check:", key="ad-ch-marcar-btn", width="stretch",
+                         disabled=not escolha):
+                u = st.session_state.get("usuario") or {}
+                ok = dados.marcar_chamado_respondido(escolha.split(" · ")[0], dp.agora_sp().strftime("%Y-%m-%d %H:%M:%S"),
+                                                     u.get("nome", "") + " (portal)")
+                (st.toast if ok else st.warning)(f"{escolha.split(' · ')[0]} marcado como respondido." if ok
+                                                  else "Esse chamado já estava respondido.")
+                st.rerun()
+
+        exp = v.assign(**{"Aberto em": v["dt"].dt.strftime("%d/%m/%Y %H:%M"),
+                          "Anexo": v["tem_anexo"].map({True: "Sim", False: "Não"}),
+                          "Respondido": v["respondido"].map({True: "Sim", False: "Não"}),
+                          "Respondido em": v["dt_resp"].dt.strftime("%d/%m/%Y %H:%M").fillna(""),
+                          "Tempo de resposta (h úteis)": v["horas"].map(lambda h: round(h, 1) if h is not None and h == h else "")})[
+            ["numero", "Aberto em", "base", "nome", "email", "mensagem", "Anexo", "Respondido", "Respondido em",
+             "Tempo de resposta (h úteis)"]].rename(
+            columns={"numero": "Chamado", "base": "Base", "nome": "Operação", "email": "E-mail", "mensagem": "Mensagem"})
+        por_dia = (v_cards.groupby("dia").agg(Abertos=("numero", "count"), Respondidos=("respondido", "sum"))
+                   .reset_index().sort_values("dia"))
+        por_dia["Dia"] = por_dia["dia"].dt.strftime("%d/%m/%Y")
+        por_dia = por_dia[["Dia", "Abertos", "Respondidos"]]
+        st.download_button("Exportar Excel", _excel_pendencias(por_dia, exp, f"Chamados — {periodo}", ("Por dia", "Chamados")),
                            file_name="chamados.xlsx",
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                            icon=":material/download:", key="ad-ch-xlsx")
@@ -1588,7 +1689,8 @@ def _estilo_montserrat(ws) -> None:
             c.alignment = Alignment(horizontal="center", vertical="center")
 
 
-def _excel_pendencias(por_base: pd.DataFrame, detalhe: pd.DataFrame, titulo: str) -> bytes:
+def _excel_pendencias(por_base: pd.DataFrame, detalhe: pd.DataFrame, titulo: str,
+                      abas: tuple[str, str] = ("Por base", "Base x insumo")) -> bytes:
     import io
 
     from openpyxl.styles import Font, PatternFill
@@ -1596,7 +1698,7 @@ def _excel_pendencias(por_base: pd.DataFrame, detalhe: pd.DataFrame, titulo: str
 
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as w:
-        for nome, df in (("Por base", por_base), ("Base x insumo", detalhe)):
+        for nome, df in ((abas[0], por_base), (abas[1], detalhe)):
             df.to_excel(w, index=False, sheet_name=nome, startrow=1)
             ws = w.sheets[nome]
             ws["A1"] = titulo
