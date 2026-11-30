@@ -69,9 +69,16 @@ def form_contato(key: str, nome: str = "", email: str = "", horizontal: bool = F
             st.error(f"Imagem acima de {MAX_MB} MB: " + ", ".join(grandes))
             return
         anexos = [(a.name, a.getvalue(), a.type or "image/png") for a in arquivos]
-        ok, resp = emailer.enviar_duvida(nome_in, email_in, msg_in, anexos=anexos or None)
+        u = st.session_state.get("usuario") or {}
+        base = str(u.get("destino", "") or "").strip()
+        base = "" if base == "*" else base
+        origem = "tela de login" if not u else {"admin": "Portal (administrador)", "gdl": "Portal (GDL)",
+                                                 "recebimento": "Portal (recebimento)"}.get(
+                                                     str(u.get("perfil", "")).lower(), "Portal (base)")
+        ok, resp = emailer.enviar_duvida(nome_in, email_in, msg_in, anexos=anexos or None,
+                                         base=base, origem=origem)
         if ok:
             st.session_state[ts_key] = time.time()
-            st.success(f"Sua mensagem foi enviada. {SLA_TEXTO} Retornaremos por e-mail.")
+            st.success(f"Chamado {resp} aberto. {SLA_TEXTO} Retornaremos por e-mail.")
         else:
             st.error(resp)

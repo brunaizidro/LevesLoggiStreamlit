@@ -28,6 +28,7 @@ ABA_DEVOLUCOES = "Devolucoes"
 ABA_DEV_ITENS = "Devolucoes_Itens"
 ABA_COBRANCAS = "Cobrancas"
 ABA_CONFIG = "Config"
+ABA_CHAMADOS = "Chamados"
 
 CAB_ENVIOS = ["DATA", "tipo", "destino", "total"]
 CAB_USUARIOS = [
@@ -52,6 +53,13 @@ CAB_DEVOLUCOES = [
 ]
 CAB_DEV_ITENS = ["id_devolucao", "tipo", "qtd_declarada", "qtd_recebida"]
 CAB_COBRANCAS = ["id", "data", "competencia", "destino", "tipo", "qtd", "prazo_dias", "gerado_por"]
+CAB_CHAMADOS = ["numero", "data", "nome", "email", "base", "origem", "mensagem", "anexos"]
+
+# Os chamados continuam a contagem dos que chegaram por e-mail antes da aba
+# Chamados existir (~416 no Gmail até 30/11/2026). Ajustável pela chave
+# "chamado_inicial" na aba Config.
+CHAMADO_INICIAL = 417
+_CHAMADO_LOCK = threading.Lock()
 
 _SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
@@ -451,6 +459,39 @@ def registrar_cobrancas(rows: list[dict]):
         value_input_option="USER_ENTERED",
     )
     limpar_cache("cobrancas")
+
+
+def _num_chamado(v) -> int:
+    dig = "".join(ch for ch in str(v or "") if ch.isdigit())
+    return int(dig) if dig else 0
+
+
+def proximo_numero_chamado() -> int:
+    """Próximo número sequencial de chamado (lido sem cache, direto da aba)."""
+    ws = _aba(ABA_CHAMADOS, CAB_CHAMADOS)
+    usados = [_num_chamado(v) for v in ws.col_values(1)[1:]]
+    maior = max(usados, default=0)
+    try:
+        inicial = int(str(get_config().get("chamado_inicial", "") or CHAMADO_INICIAL))
+    except ValueError:
+        inicial = CHAMADO_INICIAL
+    return max(maior + 1, inicial)
+
+
+def registrar_chamado(chamado: dict, enviar) -> tuple[bool, str, str]:
+    """Reserva o próximo número, chama `enviar(numero)` e grava o chamado na aba.
+
+    O lock evita que duas aberturas simultâneas (no mesmo servidor) peguem o
+    mesmo número. Só grava a linha se o e-mail saiu.
+    """
+    with _CHAMADO_LOCK:
+        numero = f"CH-{proximo_numero_chamado():05d}"
+        ok, msg = enviar(numero)
+        if ok:
+            ws = _aba(ABA_CHAMADOS, CAB_CHAMADOS)
+            ws.append_row([numero] + [chamado.get(c, "") for c in CAB_CHAMADOS[1:]],
+                          value_input_option="RAW")
+    return ok, msg, numero
 
 
 def competencia_ja_fechada(competencia: str) -> bool:

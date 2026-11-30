@@ -8,6 +8,7 @@ import smtplib
 import ssl
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import formataddr, parseaddr
 
 import data_extraction as dados
 
@@ -342,10 +343,16 @@ def enviar_email(
     reply_to: str | None = None,
     destinatarios_adicionais: list[str] | None = None,
     anexos: list[tuple[str, bytes, str]] | None = None,
+    corpo_texto: str | None = None,
+    imagens_inline: list[tuple[str, bytes, str]] | None = None,
+    copia_fixa: bool = True,
 ) -> tuple[bool, str]:
     """Envia HTML para a operação e sempre inclui materiais@loggi.com no CC e no envelope SMTP.
 
     `anexos`: lista opcional de (nome_arquivo, conteúdo, mime) — ex.: imagens de um chamado.
+    `corpo_texto`: versão em texto puro (clientes que não mostram HTML).
+    `imagens_inline`: (content_id, conteúdo, mime) usadas no HTML como src="cid:content_id"
+    — ex.: a logo da Loggi, que aparece mesmo com imagens externas bloqueadas.
     """
     destinatario = (destinatario or "").strip()
     if not destinatario:
@@ -357,7 +364,11 @@ def enviar_email(
     remetente = str(c.get("smtp_from", "")).strip() or str(c.get("smtp_user", "")).strip()
     msg = MIMEMultipart("alternative")
     msg["Subject"] = assunto
-    msg["From"] = remetente
+    # O remetente configurado pode vir como "Nome <email>": separa nome e endereço.
+    # Sem nome configurado, aparece "Portal Leves · Loggi" na caixa de entrada.
+    nome_rem, end_rem = parseaddr(remetente)
+    remetente = end_rem or remetente  # endereço puro para o envelope SMTP
+    msg["From"] = formataddr((nome_rem or "Portal Leves · Loggi", remetente))
     msg["To"] = destinatario
     adicionais = list(dict.fromkeys(
         str(email).strip()
@@ -368,10 +379,28 @@ def enviar_email(
     if adicionais:
         # Os demais contatos da operação ficam em cópia oculta para não expor endereços.
         msg["Bcc"] = ", ".join(adicionais)
-    msg["Cc"] = EMAIL_COPIA_FIXA
+    if copia_fixa:
+        msg["Cc"] = EMAIL_COPIA_FIXA
     if reply_to:
         msg["Reply-To"] = reply_to
+    if corpo_texto:
+        msg.attach(MIMEText(corpo_texto, "plain", "utf-8"))
     msg.attach(MIMEText(corpo_html, "html", "utf-8"))
+    if imagens_inline:
+        from email.mime.image import MIMEImage
+
+        corpo_alt = msg
+        msg = MIMEMultipart("related")
+        for cab in ("Subject", "From", "To", "Bcc", "Cc", "Reply-To"):
+            if corpo_alt[cab]:
+                msg[cab] = corpo_alt[cab]
+                del corpo_alt[cab]
+        msg.attach(corpo_alt)
+        for cid, conteudo, mime in imagens_inline:
+            img = MIMEImage(conteudo, _subtype=(mime.split("/")[-1] if mime else "png"))
+            img.add_header("Content-ID", f"<{cid}>")
+            img.add_header("Content-Disposition", "inline", filename=f"{cid}.png")
+            msg.attach(img)
     if anexos:
         from email.mime.application import MIMEApplication
 
@@ -380,6 +409,7 @@ def enviar_email(
         for cab in ("Subject", "From", "To", "Bcc", "Cc", "Reply-To"):
             if corpo_alt[cab]:
                 msg[cab] = corpo_alt[cab]
+                del corpo_alt[cab]
         msg.attach(corpo_alt)
         for nome_arq, conteudo, mime in anexos:
             parte = MIMEApplication(conteudo, _subtype=(mime.split("/")[-1] if mime else "octet-stream"))
@@ -392,7 +422,7 @@ def enviar_email(
     for email in adicionais:
         if email.lower() not in [d.lower() for d in destinatarios_smtp]:
             destinatarios_smtp.append(email)
-    if EMAIL_COPIA_FIXA.lower() not in [d.lower() for d in destinatarios_smtp]:
+    if copia_fixa and EMAIL_COPIA_FIXA.lower() not in [d.lower() for d in destinatarios_smtp]:
         destinatarios_smtp.append(EMAIL_COPIA_FIXA)
 
     server = None
@@ -405,7 +435,8 @@ def enviar_email(
         server.quit()
         if resultado:
             return False, f"SMTP não aceitou todos os destinatários: {resultado}"
-        return True, f"E-mail enviado para {destinatario}, com cópia para {EMAIL_COPIA_FIXA}."
+        return True, (f"E-mail enviado para {destinatario}, com cópia para {EMAIL_COPIA_FIXA}."
+                      if copia_fixa else f"E-mail enviado para {destinatario}.")
     except Exception as e:
         if server is not None:
             try:
@@ -419,8 +450,170 @@ def email_suporte() -> str:
     return str(config_smtp().get("email_suporte", "")).strip()
 
 
+def _logo_loggi() -> bytes | None:
+    import os
+    caminho = os.path.join(os.path.dirname(os.path.abspath(__file__)), "image_logo_loggi_azul.png")
+    if not os.path.exists(caminho):
+        return None
+    with open(caminho, "rb") as f:
+        return f.read()
+
+
+def corpo_duvida(nome: str, email_remetente: str, mensagem: str, chamado: str, aberto_em: str,
+                 base: str = "", origem: str = "", anexos_nomes: list[str] | None = None,
+                 logo_src: str = "cid:logo_loggi") -> tuple[str, str]:
+    """HTML (e texto puro) do chamado aberto pelo portal. Estilos inline, em tabelas,
+    para ficar igual no Gmail e no Outlook."""
+    azul, texto, texto2, linha = "#006aff", "#14213d", "#66728a", "#e3e9f2"
+    fonte = "Montserrat,Segoe UI,Arial,Helvetica,sans-serif"
+    nome_ex = _escape(nome or "(sem nome)")
+    email_ex = _escape(email_remetente)
+    anexos_nomes = anexos_nomes or []
+
+    def linha_info(rotulo: str, valor: str) -> str:
+        return (f'<tr><td style="padding:9px 0;border-bottom:1px solid {linha};font-size:11px;font-weight:700;'
+                f'color:#8a96aa;text-transform:uppercase;letter-spacing:.06em;width:120px;vertical-align:top">{rotulo}</td>'
+                f'<td style="padding:9px 0;border-bottom:1px solid {linha};font-size:14px;font-weight:600;color:{texto}">{valor}</td></tr>')
+
+    infos = [("Solicitante", nome_ex),
+             ("E-mail", f'<a href="mailto:{email_ex}" style="color:{azul};text-decoration:none">{email_ex}</a>')]
+    if base:
+        infos.append(("Base", f'<span style="background:#eaf3ff;color:{azul};border-radius:999px;padding:3px 10px;'
+                              f'font-size:12px;font-weight:700">{_escape(base)}</span>'))
+    if origem:
+        infos.append(("Aberto pela", _escape(origem)))
+    infos.append(("Aberto em", _escape(aberto_em)))
+
+    anexos_html = ""
+    if anexos_nomes:
+        chips = "".join(
+            f'<span style="display:inline-block;background:#f1f5fb;border:1px solid {linha};border-radius:8px;'
+            f'padding:5px 10px;margin:0 6px 6px 0;font-size:12px;color:{texto};font-weight:600">&#128206; {_escape(n)}</span>'
+            for n in anexos_nomes)
+        anexos_html = (f'<div style="font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em;'
+                       f'margin:22px 0 8px">Anexos ({len(anexos_nomes)})</div>{chips}')
+
+    html = f"""<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#f3f6fa">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6fa;padding:28px 12px;font-family:{fonte}">
+<tr><td align="center">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid {linha}">
+  <tr><td style="height:6px;background:{azul};background-image:linear-gradient(90deg,#00baff,#006aff);font-size:0;line-height:0">&nbsp;</td></tr>
+  <tr><td style="padding:26px 32px 8px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      <td style="vertical-align:middle"><img src="{logo_src}" alt="Loggi" height="30" style="display:block;height:30px;border:0"></td>
+      <td align="right" style="vertical-align:middle;font-size:11px;font-weight:700;color:#8a96aa;letter-spacing:.08em;text-transform:uppercase">Portal Leves · Suporte</td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:18px 32px 4px">
+    <span style="display:inline-block;background:#eaf3ff;color:{azul};border-radius:999px;padding:5px 12px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase">Novo chamado</span>
+    <div style="font-size:24px;font-weight:800;color:{texto};margin:12px 0 4px;letter-spacing:-.3px">Chamado {chamado}</div>
+    <div style="font-size:14px;color:{texto2}">Dúvida enviada pelo Portal Leves. Responda este e-mail para falar direto com o solicitante.</div>
+  </td></tr>
+  <tr><td style="padding:18px 32px 0">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">{"".join(linha_info(r, v) for r, v in infos)}</table>
+  </td></tr>
+  <tr><td style="padding:22px 32px 0">
+    <div style="font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Mensagem</div>
+    <div style="background:#f7f9fc;border:1px solid {linha};border-left:4px solid {azul};border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.6;color:{texto};white-space:pre-wrap">{_escape(mensagem)}</div>
+    {anexos_html}
+  </td></tr>
+  <tr><td style="padding:28px 32px 26px">
+    <div style="border-top:1px solid {linha};padding-top:14px;font-size:11px;color:#97a2b4;line-height:1.6">
+      Mensagem automática do Portal Leves · Loggi.
+    </div>
+  </td></tr>
+</table>
+</td></tr></table></body></html>"""
+
+    texto_puro = "\n".join([
+        f"Chamado {chamado} — Portal Leves", "",
+        f"Solicitante: {nome or '(sem nome)'}", f"E-mail: {email_remetente}",
+        *([f"Base: {base}"] if base else []), *([f"Aberto pela: {origem}"] if origem else []),
+        f"Aberto em: {aberto_em}", "", "Mensagem:", mensagem, "",
+        *([f"Anexos: {', '.join(anexos_nomes)}", ""] if anexos_nomes else []),
+        "Responda este e-mail para falar direto com o solicitante. Prazo: até 24h úteis.",
+    ])
+    return html, texto_puro
+
+
+def corpo_confirmacao(nome: str, mensagem: str, chamado: str, aberto_em: str,
+                      anexos_nomes: list[str] | None = None,
+                      logo_src: str = "cid:logo_loggi") -> tuple[str, str]:
+    """E-mail para quem abriu o chamado: confirma o recebimento, o número e o prazo."""
+    azul, texto, texto2, linha = "#006aff", "#14213d", "#66728a", "#e3e9f2"
+    fonte = "Montserrat,Segoe UI,Arial,Helvetica,sans-serif"
+    # Nome de pessoa: "Olá, Camile!"; nome de base ("Leve - RS Ijui ..."): só "Olá!".
+    nome_l = (nome or "").strip()
+    primeiro = nome_l.split()[0].capitalize() if nome_l and not nome_l.lower().startswith("leve") else ""
+    saud = f"Olá, {_escape(primeiro)}!" if primeiro else "Olá!"
+    anexos_nomes = anexos_nomes or []
+    anexos_txt = (f'<div style="font-size:12px;color:{texto2};margin-top:8px">&#128206; {len(anexos_nomes)} '
+                  f'imagem(ns) anexada(s)</div>') if anexos_nomes else ""
+    html = f"""<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#f3f6fa">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6fa;padding:28px 12px;font-family:{fonte}">
+<tr><td align="center">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid {linha}">
+  <tr><td style="height:6px;background:{azul};background-image:linear-gradient(90deg,#00baff,#006aff);font-size:0;line-height:0">&nbsp;</td></tr>
+  <tr><td style="padding:26px 32px 8px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      <td style="vertical-align:middle"><img src="{logo_src}" alt="Loggi" height="30" style="display:block;height:30px;border:0"></td>
+      <td align="right" style="vertical-align:middle;font-size:11px;font-weight:700;color:#8a96aa;letter-spacing:.08em;text-transform:uppercase">Portal Leves · Suporte</td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:18px 32px 0">
+    <span style="display:inline-block;background:#e5f6ec;color:#0f8a4b;border-radius:999px;padding:5px 12px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase">Chamado recebido</span>
+    <div style="font-size:24px;font-weight:800;color:{texto};margin:12px 0 6px;letter-spacing:-.3px">{saud}</div>
+    <div style="font-size:14px;line-height:1.6;color:{texto2}">Recebemos a sua mensagem pelo Portal Leves e o time de Materiais da Loggi já foi avisado.
+      Vamos responder por e-mail <b style="color:{texto}">em até 24 horas, somente em dias úteis</b>.</div>
+  </td></tr>
+  <tr><td style="padding:22px 32px 0">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eaf3ff;border-radius:12px"><tr>
+      <td style="padding:16px 20px">
+        <div style="font-size:11px;font-weight:700;color:#5b7bb0;text-transform:uppercase;letter-spacing:.06em">Número do chamado</div>
+        <div style="font-size:26px;font-weight:800;color:{azul};margin-top:2px">{chamado}</div>
+      </td>
+      <td align="right" style="padding:16px 20px;font-size:12px;color:{texto2}">Aberto em<br><b style="color:{texto};font-size:13px">{_escape(aberto_em)}</b></td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:22px 32px 0">
+    <div style="font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Sua mensagem</div>
+    <div style="background:#f7f9fc;border:1px solid {linha};border-left:4px solid {azul};border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.6;color:{texto};white-space:pre-wrap">{_escape(mensagem)}</div>
+    {anexos_txt}
+  </td></tr>
+  <tr><td style="padding:22px 32px 26px">
+    <div style="border-top:1px solid {linha};padding-top:14px;font-size:12px;color:{texto2};line-height:1.6">
+      Guarde o número <b style="color:{texto}">{chamado}</b> para acompanhar. Se precisar complementar, é só responder este e-mail.<br>
+      <span style="color:#97a2b4">Portal Leves · Loggi</span>
+    </div>
+  </td></tr>
+</table>
+</td></tr></table></body></html>"""
+    texto_puro = "\n".join([
+        saud.replace("&amp;", "&"), "",
+        "Recebemos a sua mensagem pelo Portal Leves. Vamos responder por e-mail em até 24 horas, somente em dias úteis.",
+        "", f"Número do chamado: {chamado}", f"Aberto em: {aberto_em}", "", "Sua mensagem:", mensagem, "",
+        "Se precisar complementar, é só responder este e-mail.", "Portal Leves · Loggi",
+    ])
+    return html, texto_puro
+
+
+def enviar_confirmacao(email_destino: str, nome: str, mensagem: str, chamado: str, aberto_em: str,
+                       anexos_nomes: list[str] | None = None) -> tuple[bool, str]:
+    """Confirmação para o solicitante (sem cópia para materiais@; respostas caem no remetente)."""
+    logo = _logo_loggi()
+    html, texto = corpo_confirmacao(nome, mensagem, chamado, aberto_em, anexos_nomes,
+                                    logo_src="cid:logo_loggi" if logo else "")
+    return enviar_email(email_destino, f"Recebemos seu chamado {chamado} · Portal Leves", html,
+                        corpo_texto=texto, copia_fixa=False,
+                        imagens_inline=[("logo_loggi", logo, "image/png")] if logo else None)
+
+
 def enviar_duvida(nome: str, email_remetente: str, mensagem: str,
-                  anexos: list[tuple[str, bytes, str]] | None = None) -> tuple[bool, str]:
+                  anexos: list[tuple[str, bytes, str]] | None = None,
+                  base: str = "", origem: str = "") -> tuple[bool, str]:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
     nome = (nome or "").strip()
     email_remetente = (email_remetente or "").strip()
     mensagem = (mensagem or "").strip()
@@ -434,19 +627,38 @@ def enviar_duvida(nome: str, email_remetente: str, mensagem: str,
     if not smtp_configurado():
         return False, "Envio indisponível no momento. Tente mais tarde."
 
-    corpo = f"""
-    <div style="font-family:Montserrat,Arial,Helvetica,sans-serif;color:#1a1a1a;max-width:560px">
-      <div style="font-size:22px;font-weight:800;color:#0067fc">loggi</div>
-      <div style="color:#6e6e6e;letter-spacing:2px;text-transform:uppercase;font-size:11px;margin-bottom:14px">Portal LEVES · Dúvida</div>
-      <p><b>De:</b> {nome or '(sem nome)'} &lt;{email_remetente}&gt;</p>
-      <p><b>Mensagem:</b></p>
-      <div style="background:#f1f5fb;border-radius:8px;padding:12px 14px;white-space:pre-wrap">{_escape(mensagem)}</div>
-      {f'<p style="font-size:12px;color:#6e6e6e">{len(anexos)} imagem(ns) em anexo.</p>' if anexos else ''}
-      <p style="color:#6e6e6e;font-size:12px;margin-top:14px">Responda diretamente a este e-mail para falar com a operação.</p>
-    </div>
-    """
-    return enviar_email(destino, f"[Dúvida Portal LEVES] {nome or email_remetente}", corpo,
-                        reply_to=email_remetente, anexos=anexos)
+    import data_extraction
+
+    agora = datetime.now(ZoneInfo("America/Sao_Paulo"))
+    aberto_em = f"{agora:%d/%m/%Y às %H:%M}"
+    logo = _logo_loggi()
+    nomes_anexos = [a[0] for a in (anexos or [])]
+
+    def _enviar(chamado: str) -> tuple[bool, str]:
+        html, texto = corpo_duvida(
+            nome, email_remetente, mensagem, chamado, aberto_em,
+            base=base, origem=origem, anexos_nomes=nomes_anexos,
+            logo_src="cid:logo_loggi" if logo else "",
+        )
+        # O prefixo "[Dúvida Portal LEVES]" é mantido para não quebrar filtros do Gmail.
+        assunto = (f"[Dúvida Portal LEVES] Chamado {chamado} · {nome or email_remetente}"
+                   + (f" ({base})" if base else ""))
+        return enviar_email(destino, assunto, html, reply_to=email_remetente, anexos=anexos,
+                            corpo_texto=texto,
+                            imagens_inline=[("logo_loggi", logo, "image/png")] if logo else None)
+
+    registro = {"data": f"{agora:%Y-%m-%d %H:%M:%S}", "nome": nome, "email": email_remetente,
+                "base": base, "origem": origem, "mensagem": mensagem[:2000],
+                "anexos": ", ".join(nomes_anexos)}
+    ok, msg, chamado = data_extraction.registrar_chamado(registro, _enviar)
+    if not ok:
+        return False, msg
+    # Confirmação para quem abriu: se falhar, o chamado já está aberto e registrado.
+    try:
+        enviar_confirmacao(email_remetente, nome, mensagem, chamado, aberto_em, nomes_anexos)
+    except Exception:  # noqa: BLE001
+        pass
+    return True, chamado
 
 
 def _escape(s: str) -> str:
