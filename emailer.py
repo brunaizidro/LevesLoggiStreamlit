@@ -475,11 +475,14 @@ def corpo_duvida(nome: str, email_remetente: str, mensagem: str, chamado: str, a
                 f'color:#8a96aa;text-transform:uppercase;letter-spacing:.06em;width:120px;vertical-align:top">{rotulo}</td>'
                 f'<td style="padding:9px 0;border-bottom:1px solid {linha};font-size:14px;font-weight:600;color:{texto}">{valor}</td></tr>')
 
-    infos = [("Solicitante", nome_ex),
+    infos = [("Operação", nome_ex),
              ("E-mail", f'<a href="mailto:{email_ex}" style="color:{azul};text-decoration:none">{email_ex}</a>')]
     if base:
         infos.append(("Base", f'<span style="background:#eaf3ff;color:{azul};border-radius:999px;padding:3px 10px;'
                               f'font-size:12px;font-weight:700">{_escape(base)}</span>'))
+    else:
+        infos.append(("Base", '<span style="background:#fff4d6;color:#9a6700;border-radius:999px;padding:3px 10px;'
+                              'font-size:12px;font-weight:700">Não identificada</span>'))
     if origem:
         infos.append(("Aberto pela", _escape(origem)))
     infos.append(("Aberto em", _escape(aberto_em)))
@@ -527,8 +530,8 @@ def corpo_duvida(nome: str, email_remetente: str, mensagem: str, chamado: str, a
 
     texto_puro = "\n".join([
         f"Chamado {chamado} — Portal Leves", "",
-        f"Solicitante: {nome or '(sem nome)'}", f"E-mail: {email_remetente}",
-        *([f"Base: {base}"] if base else []), *([f"Aberto pela: {origem}"] if origem else []),
+        f"Operação: {nome or '(sem nome)'}", f"E-mail: {email_remetente}",
+        f"Base: {base or 'não identificada'}", *([f"Aberto pela: {origem}"] if origem else []),
         f"Aberto em: {aberto_em}", "", "Mensagem:", mensagem, "",
         *([f"Anexos: {', '.join(anexos_nomes)}", ""] if anexos_nomes else []),
         "Responda este e-mail para falar direto com o solicitante. Prazo: até 24h úteis.",

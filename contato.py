@@ -23,6 +23,40 @@ MAX_MB = 5
 SLA_TEXTO = "Respondemos em até 24 horas, somente em dias úteis."
 
 
+def _normalizar(v) -> str:
+    import unicodedata
+    s = unicodedata.normalize("NFD", str(v or "").strip().lower())
+    return "".join(c for c in s if unicodedata.category(c) != "Mn")
+
+
+def descobrir_base(nome: str, email: str) -> str:
+    """Sigla da base de quem abriu o chamado sem estar logado.
+
+    Procura no cadastro de usuários de operação: primeiro pelo e-mail, depois
+    pelo nome da operação e, por fim, por uma sigla digitada no campo.
+    """
+    try:
+        import data_extraction
+        usuarios = [u for u in data_extraction.ler_usuarios()
+                    if str(u.get("perfil", "")).lower() not in ("admin", "gdl", "recebimento")
+                    and str(u.get("destino", "")).strip() not in ("", "*")]
+    except Exception:  # noqa: BLE001 — sem planilha, o chamado segue sem base
+        return ""
+    email_n, nome_n = _normalizar(email), _normalizar(nome)
+    for u in usuarios:
+        emails = [_normalizar(e) for e in str(u.get("email", "")).replace(";", ",").split(",")]
+        if email_n and email_n in emails:
+            return str(u["destino"]).strip()
+    for u in usuarios:
+        if nome_n and nome_n == _normalizar(u.get("nome", "")):
+            return str(u["destino"]).strip()
+    siglas = {_normalizar(u["destino"]): str(u["destino"]).strip() for u in usuarios}
+    for palavra in nome_n.replace("-", " ").replace("(", " ").replace(")", " ").split():
+        if palavra in siglas:
+            return siglas[palavra]
+    return ""
+
+
 def form_contato(key: str, nome: str = "", email: str = "", horizontal: bool = False):
     """Renderiza o formulário de dúvidas. `key` deve ser único por local de uso.
 
@@ -40,9 +74,19 @@ def form_contato(key: str, nome: str = "", email: str = "", horizontal: bool = F
             esq, dir_ = st.columns([1.25, 1], gap="medium")
         else:
             esq = dir_ = st.container()
+        u = st.session_state.get("usuario") or {}
+        base_logado = str(u.get("destino", "") or "").strip()
+        base_logado = "" if base_logado in ("", "*") else base_logado
         with esq:
             c1, c2 = st.columns(2)
-            nome_in = c1.text_input("Seu nome", value=nome, key=f"ct_nome_{key}")
+            if base_logado:
+                # Logado: a operação vem do cadastro (com a sigla) e não é editável.
+                c1.text_input("Sua operação", value=f"{nome or u.get('nome', '')} · {base_logado}",
+                              key=f"ct_nome_{key}", disabled=True)
+                nome_in = nome or str(u.get("nome", ""))
+            else:
+                nome_in = c1.text_input("Sua operação", value=nome, key=f"ct_nome_{key}",
+                                        placeholder="Ex.: Leve - PR Cascavel 2 ou a sigla da base")
             email_in = c2.text_input("Seu e-mail", value=email, key=f"ct_mail_{key}",
                                      placeholder="para retornarmos")
             msg_in = st.text_area("Sua dúvida", key=f"ct_msg_{key}",
@@ -69,9 +113,7 @@ def form_contato(key: str, nome: str = "", email: str = "", horizontal: bool = F
             st.error(f"Imagem acima de {MAX_MB} MB: " + ", ".join(grandes))
             return
         anexos = [(a.name, a.getvalue(), a.type or "image/png") for a in arquivos]
-        u = st.session_state.get("usuario") or {}
-        base = str(u.get("destino", "") or "").strip()
-        base = "" if base == "*" else base
+        base = base_logado or descobrir_base(nome_in, email_in)
         origem = "tela de login" if not u else {"admin": "Portal (administrador)", "gdl": "Portal (GDL)",
                                                  "recebimento": "Portal (recebimento)"}.get(
                                                      str(u.get("perfil", "")).lower(), "Portal (base)")
