@@ -923,10 +923,22 @@ def _devolucao_base() -> None:
             if enviar:
                 itens = [{"tipo": t, "qtd_declarada": int(q)} for t, q in qtds.items() if q > 0]
                 placa_norm = "".join(str(placa or "").upper().split()).replace("-", "")
+                # Cada gaylord volta com 1 pallet: se os números diferem, pede uma confirmação
+                # (clicar de novo com as mesmas quantidades registra normalmente).
+                g_q, p_q = int(qtds.get("GAYLORD", 0) or 0), int(qtds.get("PALLET", 0) or 0)
+                chave_conf = f"_ad_dev_conf_gp_{destino}_{mes}"
+                assinatura = (g_q, p_q, tuple(sorted((i["tipo"], i["qtd_declarada"]) for i in itens)))
+                precisa_confirmar = g_q != p_q and st.session_state.get(chave_conf) != assinatura
                 if not itens:
                     st.error("Informe a quantidade de pelo menos um insumo.")
                 elif not placa_norm:
                     st.error("Informe a placa do veículo.")
+                elif precisa_confirmar:
+                    st.session_state[chave_conf] = assinatura
+                    st.warning(f"Você informou **{_fmt(g_q)} gaylord(s)** e **{_fmt(p_q)} pallet(s)**. Cada gaylord "
+                               "costuma voltar com 1 pallet. Confira as quantidades. Se estiverem certas, clique em "
+                               "**Registrar devolução e gerar romaneio** de novo para confirmar.",
+                               icon=":material/warning:")
                 elif excedentes := _dev_acima_do_saldo(destino, mes, itens):
                     st.error("O saldo mudou e esta devolução passou do limite. Nada foi registrado. Saldo atual: "
                              + ", ".join(f"{NOME.get(t, t)} {_fmt(d)} (informado {_fmt(q)})" for t, q, d in excedentes))
