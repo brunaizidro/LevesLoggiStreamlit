@@ -1787,8 +1787,7 @@ def _envios() -> None:
 
     st.write("")
     with st.container(key="ad-box-env-tab"):
-        c1, c2 = st.columns([4, 1], vertical_alignment="center")
-        with c1, st.expander(f"Ver dia a dia ({_fmt(len(tab))} dia(s) com envio)"):
+        with st.expander(f"Ver dia a dia ({_fmt(len(tab))} dia(s) com envio)"):
             corpo = "".join(
                 f"<tr><td>{_e(r['Dia'])}</td><td><span class='ad-mes'>{_e(r['Mês'])}</span></td>"
                 + "".join(f"<td class='b'>{_fmt(r[c])}</td>" for c in cols_qtd) + "</tr>"
@@ -1799,11 +1798,11 @@ def _envios() -> None:
             _md(f"<div class='ad-grade'><table class='ad-t2'><thead><tr>{cab}</tr></thead>"
                 f"<tbody>{corpo}{rodape}</tbody></table></div>")
         sufixo = minha or ("_".join(op_sel)[:40] if op_sel else "todas")
-        c2.download_button(
+        st.download_button(
             "Exportar Excel", _excel_envios(tab_total, f"Envios — {mes_rot}"),
             file_name=f"envios_{mes}_{sufixo}.xlsx",
             mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            icon=":material/download:", key="ad-env-xlsx", width="stretch",
+            icon=":material/download:", key="ad-env-xlsx",
         )
 
 
