@@ -640,8 +640,8 @@ def enviar_duvida(nome: str, email_remetente: str, mensagem: str,
             base=base, origem=origem, anexos_nomes=nomes_anexos,
             logo_src="cid:logo_loggi" if logo else "",
         )
-        # O prefixo "[Dúvida Portal LEVES]" é mantido para não quebrar filtros do Gmail.
-        assunto = (f"[Dúvida Portal LEVES] Chamado {chamado} · {nome or email_remetente}"
+        # A busca do Gmail não diferencia maiúsculas: o filtro "[Dúvida Portal LEVES]" segue valendo.
+        assunto = (f"[Dúvida Portal Leves] Chamado {chamado} · {nome or email_remetente}"
                    + (f" ({base})" if base else ""))
         return enviar_email(destino, assunto, html, reply_to=email_remetente, anexos=anexos,
                             corpo_texto=texto,
