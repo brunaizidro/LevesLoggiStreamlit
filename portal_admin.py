@@ -937,8 +937,7 @@ def _devolucao_base() -> None:
                     st.session_state[chave_conf] = assinatura
                     st.warning(f"Você informou **{_fmt(g_q)} gaylord(s)** e **{_fmt(p_q)} pallet(s)**. Cada gaylord "
                                "costuma voltar com 1 pallet. Confira as quantidades. Se estiverem certas, clique em "
-                               "**Registrar devolução e gerar romaneio** de novo para confirmar.",
-                               icon=":material/warning:")
+                               "**Registrar devolução e gerar romaneio** de novo para confirmar.")
                 elif excedentes := _dev_acima_do_saldo(destino, mes, itens):
                     st.error("O saldo mudou e esta devolução passou do limite. Nada foi registrado. Saldo atual: "
                              + ", ".join(f"{NOME.get(t, t)} {_fmt(d)} (informado {_fmt(q)})" for t, q, d in excedentes))
