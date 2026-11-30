@@ -390,8 +390,14 @@ def criar_devolucao(dev: dict, itens: list[dict]):
         # ID no cabeçalho e em TODOS os itens desta devolução.
         dev["id"] = id_dev
 
+        def _texto_seguro(v):
+            # Texto livre que começa com = + - @ viraria fórmula (ex.: obs "+ 31 SACAS" -> #ERROR!).
+            s = v if isinstance(v, str) else None
+            return "'" + s if s and s[:1] in ("=", "+", "-", "@") else v
+
         ws.append_row(
-            [dev.get(c, "") for c in CAB_DEVOLUCOES],
+            [_texto_seguro(dev.get(c, "")) if c in ("obs", "usuario", "placa") else dev.get(c, "")
+             for c in CAB_DEVOLUCOES],
             value_input_option="USER_ENTERED",
         )
 

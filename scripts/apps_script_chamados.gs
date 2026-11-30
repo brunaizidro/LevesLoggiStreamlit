@@ -31,10 +31,10 @@ function atualizarRespostas() {
   if (!ws) return;
   var dados = ws.getDataRange().getDisplayValues();
   if (dados.length < 2) return;
-  var cab = dados[0];
-  var cNum = cab.indexOf('numero'), cData = cab.indexOf('data'), cOrigem = cab.indexOf('origem');
-  var cEm = cab.indexOf('respondido_em'), cPor = cab.indexOf('respondido_por');
-  if (cNum < 0 || cEm < 0 || cPor < 0) throw new Error('Aba Chamados sem as colunas respondido_em/respondido_por.');
+  // Colunas pela posição (iguais às do portal): A número, B data, F origem,
+  // I respondido em, J respondido por. Os títulos do cabeçalho podem mudar à vontade.
+  var cNum = 0, cData = 1, cOrigem = 5, cEm = 8, cPor = 9;
+  if (dados[0].length < 10) throw new Error('Aba Chamados sem as colunas de resposta (I e J).');
 
   var limite = new Date(Date.now() - DIAS_MAX * 24 * 3600 * 1000);
   for (var i = 1; i < dados.length; i++) {

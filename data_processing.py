@@ -515,8 +515,10 @@ def notas_credito() -> pd.DataFrame:
     linhas = data_extraction._valores("Cobrancas")
     if not linhas or len(linhas) < 2:
         return pd.DataFrame(columns=cols)
-    cab = [str(c).strip().lower() for c in linhas[0]]
-    df = pd.DataFrame([list(r) + [""] * (len(cab) - len(r)) for r in linhas[1:]], columns=cab)
+    # Colunas pela POSIÇÃO (A..G), como no resto do portal: o texto do cabeçalho da
+    # planilha pode mudar (ex.: "Nota", "Data", "Competência"...) sem quebrar a leitura.
+    cab = ["id", "data", "competencia", "destino", "tipo", "valor", "gerado_por"]
+    df = pd.DataFrame([(list(r) + [""] * len(cab))[:len(cab)] for r in linhas[1:]], columns=cab)
     df = df[df.apply(lambda r: any(str(x).strip() for x in r), axis=1)]
     if "tipo" in df.columns:
         df = df[~df["tipo"].astype(str).str.strip().str.upper().isin(TIPOS_DEVOLUCAO)]
