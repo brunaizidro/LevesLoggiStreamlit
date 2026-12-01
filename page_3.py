@@ -579,7 +579,7 @@ def page_3():
                 "Você pode devolver até o saldo de cada insumo (indicado em “Máx.”). "
                 + regra_txt.replace("<b>", "").replace("</b>", "")
             )
-            with st.form("nova_devolucao", clear_on_submit=True):
+            with st.form("nova_devolucao", clear_on_submit=True, enter_to_submit=False):
                 qtds = {}
                 itens_pend = sorted(pend.items())
                 fcols = st.columns(len(itens_pend), gap="medium")

@@ -308,7 +308,7 @@ def _card_devolucao(dev: dict, quem: str):
 
     with col_contagem:
         st.markdown('<div class="rec-panel"><div class="rec-panel-title"><span>☑</span> Contar e confirmar</div>', unsafe_allow_html=True)
-        with st.form(f"contar_{dev['id']}"):
+        with st.form(f"contar_{dev['id']}", enter_to_submit=False):
             recebidos = {}
             for it in itens:
                 recebidos[it["tipo"]] = st.number_input(

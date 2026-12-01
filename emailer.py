@@ -15,6 +15,8 @@ import data_extraction as dados
 CAMPOS_OBRIGATORIOS = ["smtp_host", "smtp_port", "smtp_user", "smtp_from"]
 LOGO_URL = "https://raw.githubusercontent.com/brunaizidro/LevesLoggiStreamlit/master/image_simbolo_lebre.png"
 EMAIL_COPIA_FIXA = "materiais@loggi.com"
+# Cópias extras (CC visível) do e-mail de pendências, além de materiais@.
+COPIAS_PENDENCIA = ["gabrielle.batista@loggi.com"]
 
 
 def config_smtp() -> dict:
@@ -346,8 +348,11 @@ def enviar_email(
     corpo_texto: str | None = None,
     imagens_inline: list[tuple[str, bytes, str]] | None = None,
     copia_fixa: bool = True,
+    copias: list[str] | None = None,
 ) -> tuple[bool, str]:
     """Envia HTML para a operação e sempre inclui materiais@loggi.com no CC e no envelope SMTP.
+
+    `copias`: endereços extras em CC visível (ex.: responsáveis internos).
 
     `anexos`: lista opcional de (nome_arquivo, conteúdo, mime) — ex.: imagens de um chamado.
     `corpo_texto`: versão em texto puro (clientes que não mostram HTML).
@@ -370,17 +375,21 @@ def enviar_email(
     remetente = end_rem or remetente  # endereço puro para o envelope SMTP
     msg["From"] = formataddr((nome_rem or "Portal Leves · Loggi", remetente))
     msg["To"] = destinatario
+    cc = ([EMAIL_COPIA_FIXA] if copia_fixa else []) + [
+        str(e).strip() for e in (copias or []) if str(e).strip()
+    ]
+    cc = [e for e in dict.fromkeys(cc) if e.lower() != destinatario.lower()]
     adicionais = list(dict.fromkeys(
         str(email).strip()
         for email in (destinatarios_adicionais or [])
         if str(email).strip() and str(email).strip().lower() != destinatario.lower()
-        and str(email).strip().lower() != EMAIL_COPIA_FIXA.lower()
+        and str(email).strip().lower() not in {x.lower() for x in cc}
     ))
     if adicionais:
         # Os demais contatos da operação ficam em cópia oculta para não expor endereços.
         msg["Bcc"] = ", ".join(adicionais)
-    if copia_fixa:
-        msg["Cc"] = EMAIL_COPIA_FIXA
+    if cc:
+        msg["Cc"] = ", ".join(cc)
     if reply_to:
         msg["Reply-To"] = reply_to
     if corpo_texto:
@@ -422,8 +431,9 @@ def enviar_email(
     for email in adicionais:
         if email.lower() not in [d.lower() for d in destinatarios_smtp]:
             destinatarios_smtp.append(email)
-    if copia_fixa and EMAIL_COPIA_FIXA.lower() not in [d.lower() for d in destinatarios_smtp]:
-        destinatarios_smtp.append(EMAIL_COPIA_FIXA)
+    for email in cc:
+        if email.lower() not in [d.lower() for d in destinatarios_smtp]:
+            destinatarios_smtp.append(email)
 
     server = None
     etapa = "abertura da conexão/autenticação SMTP"
@@ -435,8 +445,8 @@ def enviar_email(
         server.quit()
         if resultado:
             return False, f"SMTP não aceitou todos os destinatários: {resultado}"
-        return True, (f"E-mail enviado para {destinatario}, com cópia para {EMAIL_COPIA_FIXA}."
-                      if copia_fixa else f"E-mail enviado para {destinatario}.")
+        return True, (f"E-mail enviado para {destinatario}, com cópia para {', '.join(cc)}."
+                      if cc else f"E-mail enviado para {destinatario}.")
     except Exception as e:
         if server is not None:
             try:
@@ -851,6 +861,7 @@ def enviar_pendencia(
         destinatarios_adicionais=destinatarios_adicionais,
         corpo_texto=texto,
         imagens_inline=[("logo_loggi", logo, "image/png")] if logo else None,
+        copias=COPIAS_PENDENCIA,
     )
 
 

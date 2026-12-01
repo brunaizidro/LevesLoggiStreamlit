@@ -437,12 +437,16 @@ def _form_devolucao(user: dict, destino: str, mes: str, rotulo: str) -> None:
     _md(f"<div class='lv-prazo' style='margin:0 0 14px'>Saldo de <b>{_e(rotulo)}</b> · prazo <b>{prazo.strftime('%d/%m/%Y')}</b>"
         f" · <span{urg}>{_txt_dias(dias)}</span>" + (f" · valor do saldo <b>{dp.fmt_brl(valor)}</b>" if valor else "") + "</div>")
 
+    if ("enviado" not in resumo) or int(resumo["enviado"].sum()) == 0:
+        _md(f"<div class='lv-info'><div class='t'>Ainda não há envios de {_e(rotulo)}</div>"
+            "O saldo deste mês aparece assim que os insumos enviados para você forem lançados.</div>")
+        return
     if not any(int(pend.get(t, 0)) > 0 for t in TIPOS):
         _md(f"<div class='lv-info'><div class='t'>Tudo devolvido em {_e(rotulo)}</div>"
             "Não há saldo para devolver neste mês. Novos envios liberam saldo automaticamente.</div>")
         return
 
-    with st.form("lv-form-dev", clear_on_submit=True):
+    with st.form("lv-form-dev", clear_on_submit=True, enter_to_submit=False):
         cols = st.columns(3, gap="medium")
         qtds = {}
         for col, t in zip(cols, TIPOS):

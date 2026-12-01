@@ -525,7 +525,7 @@ def page_6():
         tab["Valor unitário"] = tab["tipo"].map(pr).fillna(0.0)
         tab["Valor cobrável"] = tab["cobravel"].astype(int) * tab["Valor unitário"]
 
-    tab_disp = tab.drop(columns=["em_aberto"]).rename(columns={
+    tab_disp = tab.drop(columns=["em_aberto", "pendente_receb", "em_transito"], errors="ignore").rename(columns={
         "destino": "Operação", "tipo": "Tipo", "enviado": "Enviado",
         "devolvido": "Recebido no CD", "cobrado": "Já cobrado", "cobravel": "Cobrável",
     })
