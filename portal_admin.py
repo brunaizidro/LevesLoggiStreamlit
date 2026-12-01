@@ -121,6 +121,15 @@ _CSS = """
 [data-testid="stApp"] *:not([data-testid="stIconMaterial"]):not(.material-symbols-rounded){font-family:Montserrat,sans-serif!important}
 /* Esconde o aviso "Press Enter to submit form / to apply" dos campos */
 [data-testid="InputInstructions"]{display:none!important}
+/* Devoluções: pergunta do mês em destaque (admin e Leve) */
+.st-key-ad-box-dev-mes,.st-key-lv-box-mes{background:#eaf3ff;border:2px solid #6da8ff;border-radius:16px;
+  padding:14px 18px 16px!important;margin:12px 0 4px;box-shadow:0 4px 12px rgba(0,106,255,.08)}
+.dev-mes-tit{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700;color:#0b3d91;margin:0 0 8px}
+.dev-mes-tit .material-symbols-rounded{font-size:26px;color:#006aff}
+.dev-mes-dica{font-size:13px;font-weight:600;color:#7a4f00;margin-top:6px}
+.st-key-ad-box-dev-mes [data-testid="stButtonGroup"] button,
+.st-key-lv-box-mes [data-testid="stButtonGroup"] button{font-size:15px!important;font-weight:700!important;
+  padding:9px 22px!important;min-height:44px!important}
 [data-testid="stApp"] [data-testid="stIconMaterial"]{font-family:"Material Symbols Rounded"!important;font-weight:400!important}
 [data-testid="stApp"],[data-testid="stMain"],[data-testid="stAppViewContainer"]{background:#ffffff!important;color:var(--texto)}
 [data-testid="stHeader"],[data-testid="stToolbar"],[data-testid="stSidebarCollapsedControl"],[data-testid="collapsedControl"],
@@ -839,7 +848,6 @@ def _devolucao_base() -> None:
     ops = sorted(env["destino"].dropna().astype(str).unique(), key=str.lower)
     with st.container(key="ad-box-dev-filtros"):
         if minha is not None:
-            f = st.columns([0.001, 2], gap=None, vertical_alignment="bottom")
             destino = minha
         else:
             f = st.columns([1.2, 2], gap="medium", vertical_alignment="bottom")
@@ -849,14 +857,20 @@ def _devolucao_base() -> None:
             eleg = dp.competencias_elegiveis(destino)
             if eleg:
                 rots = {dp.rotulo_mes(m): m for m in eleg}
-                with f[1]:
-                    escolha = st.segmented_control("Devolução referente ao saldo de qual mês?", list(rots),
+                # Pergunta do mês em destaque, num bloco próprio abaixo da operação
+                # (ao lado do campo ela passava despercebida).
+                with st.container(key="ad-box-dev-mes"):
+                    _md("<div class='dev-mes-tit'><span class='material-symbols-rounded'>calendar_month</span>"
+                        "Devolução referente ao saldo de qual mês?</div>")
+                    escolha = st.segmented_control("Mês da devolução", list(rots),
                                                    default=list(rots)[0] if len(rots) == 1 else None,
-                                                   key=f"ad-dev-mes-{destino}")
+                                                   key=f"ad-dev-mes-{destino}", label_visibility="collapsed")
+                    if not escolha:
+                        _md("<div class='dev-mes-dica'>Escolha o mês para ver o saldo e registrar a devolução.</div>")
                 if escolha:
                     mes, rot = rots[escolha], escolha
             else:
-                f[1].caption("Nenhum mês aberto para devolução desta operação (prazos encerrados).")
+                st.caption("Nenhum mês aberto para devolução desta operação (prazos encerrados).")
 
     if not destino:
         _md("<div class='pd-faixa azul'>Escolha a operação para ver o saldo a devolver.</div>")
@@ -876,7 +890,7 @@ def _devolucao_base() -> None:
 
         sem_envio = int(resumo["enviado"].sum()) == 0 if "enviado" in resumo else True
         if sem_envio:
-            _md(f"<div class='pd-faixa azul'>Ainda não há envios de {_e(rot)} para {_e(destino)}. "
+            _md(f"<div class='pd-faixa amarelo'>Ainda não há envios de {_e(rot)} para {_e(destino)}. "
                 "O saldo aparece assim que os envios do mês forem lançados na planilha.</div>")
         elif not any(int(pend.get(t, 0)) > 0 for t in TIPOS):
             _md(f"<div class='pd-faixa verde'>Nada a devolver: {_e(destino)} já devolveu tudo de {_e(rot)}.</div>")
