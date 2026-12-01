@@ -872,7 +872,11 @@ def _devolucao_base() -> None:
         # Sem valores em R$ nesta tela: só quantidades (valores ficam em Pendências/Cobranças).
         total_pend = sum(int(pend.get(t, 0)) for t in TIPOS)
 
-        if not any(int(pend.get(t, 0)) > 0 for t in TIPOS):
+        sem_envio = int(resumo["enviado"].sum()) == 0 if "enviado" in resumo else True
+        if sem_envio:
+            _md(f"<div class='pd-faixa azul'>Ainda não há envios de {_e(rot)} para {_e(destino)}. "
+                "O saldo aparece assim que os envios do mês forem lançados na planilha.</div>")
+        elif not any(int(pend.get(t, 0)) > 0 for t in TIPOS):
             _md(f"<div class='pd-faixa verde'>Nada a devolver: {_e(destino)} já devolveu tudo de {_e(rot)}.</div>")
             if criada:
                 _confirmacao_devolucao(criada)

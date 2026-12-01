@@ -404,7 +404,10 @@ def competencias_elegiveis(destino: str) -> list[str]:
     # Compara usando o horário de São Paulo, independentemente do fuso
     # configurado no servidor Streamlit.
     now = agora_sp()
-    meses = sorted(set(e["mes"]), reverse=True)
+    # O mês corrente aparece sempre (mesmo antes dos primeiros envios dele
+    # serem lançados), junto com o mês anterior enquanto estiver no prazo.
+    mes_atual = now.to_period("M").strftime("%Y-%m")
+    meses = sorted(set(e["mes"]) | {mes_atual}, reverse=True)
     return [m for m in meses if now <= prazo_devolucao(m)]
 
 
