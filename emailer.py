@@ -1032,8 +1032,8 @@ def corpo_resumo_pendencias_gdl(competencia: str, prazo: str, linhas: list[dict]
                                 logo_src: str = "cid:logo_loggi") -> str:
     """Resumo para os GDL: TODAS as bases com saldo pendente no mês (mesmo visual do resumo sem devolução).
 
-    `linhas`: sigla, nome, recebido, enviado, transito, SACA, GAYLORD, PALLET, total, valor.
-    Pendente = enviado − recebido no CD (o que está em trânsito ainda conta como pendente).
+    `linhas`: sigla, nome, recebido, enviado, SACA, GAYLORD, PALLET, total, valor.
+    Pendente = enviado − recebido no CD.
     """
     azul, texto, texto2, linha = "#006aff", "#14213d", "#66728a", "#e3e9f2"
     fonte = "Montserrat,Segoe UI,Arial,Helvetica,sans-serif"
@@ -1050,14 +1050,13 @@ def corpo_resumo_pendencias_gdl(competencia: str, prazo: str, linhas: list[dict]
         corpo += (f'<tr><td style="{td};text-align:left"><b style="color:{azul}">{_escape(r["sigla"])}</b>'
                   f'<div style="font-size:11px;color:{texto2}">{_escape(r.get("nome", ""))}</div></td>'
                   f'<td style="{td};color:{cor_pct};font-weight:700">{pct:.0f}%</td>'
-                  f'<td style="{td};color:{texto2}">{_fmt(r.get("transito", 0))}</td>'
                   f'<td style="{td}">{_fmt(r["SACA"])}</td><td style="{td}">{_fmt(r["GAYLORD"])}</td>'
                   f'<td style="{td}">{_fmt(r["PALLET"])}</td><td style="{td};font-weight:800;color:#b42318">{_fmt(r["total"])}</td>'
                   f'<td style="{td};font-weight:700">{_brl(r["valor"])}</td></tr>')
     pct_tot = 100 * tot["recebido"] / tot["enviado"] if tot["enviado"] else 0
     tdt = f"{td};font-weight:800;border-bottom:0"
     corpo += (f'<tr><td style="{tdt};text-align:left">Total · {len(linhas)} base(s)</td>'
-              f'<td style="{tdt}">{pct_tot:.0f}%</td><td style="{tdt}">{_fmt(tot["transito"])}</td>'
+              f'<td style="{tdt}">{pct_tot:.0f}%</td>'
               f'<td style="{tdt}">{_fmt(tot["SACA"])}</td><td style="{tdt}">{_fmt(tot["GAYLORD"])}</td>'
               f'<td style="{tdt}">{_fmt(tot["PALLET"])}</td><td style="{tdt};color:#b42318">{_fmt(tot["total"])}</td>'
               f'<td style="{tdt}">{_brl(tot["valor"])}</td></tr>')
@@ -1077,24 +1076,20 @@ def corpo_resumo_pendencias_gdl(competencia: str, prazo: str, linhas: list[dict]
     {('<span style="display:inline-block;background:#eaf3ff;color:#0050c8;border-radius:999px;padding:5px 12px;font-size:11px;font-weight:700;margin-left:6px">Prazo ' + _escape(prazo) + '</span>') if prazo else ''}
     <div style="font-size:22px;font-weight:800;color:{texto};margin:14px 0 6px;letter-spacing:-.3px">Resumo de pendências · {_escape(competencia)}</div>
     <div style="font-size:14px;line-height:1.65;color:{texto2}">Todas as bases Leve com insumos de <b style="color:{texto}">{_escape(competencia)}</b>
-      ainda não recebidos no CD, com a quantidade por insumo e o valor que representam. A coluna <b style="color:{texto}">Em trânsito</b>
-      mostra o que a base já registrou como devolvido e ainda não chegou.</div>
+      ainda não recebidos no CD, com a quantidade por insumo e o valor que representam.</div>
   </td></tr>
   <tr><td style="padding:16px 32px 0">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-      <td style="background:#f7f9fc;border-radius:12px;padding:14px 16px" width="33%"><div style="font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em">Bases com pendência</div>
+      <td style="background:#f7f9fc;border-radius:12px;padding:14px 16px" width="50%"><div style="font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em">Bases com pendência</div>
         <div style="font-size:24px;font-weight:800;color:{texto}">{len(linhas)}</div></td>
       <td width="12"></td>
-      <td style="background:#f7f9fc;border-radius:12px;padding:14px 16px" width="33%"><div style="font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em">Em trânsito</div>
-        <div style="font-size:24px;font-weight:800;color:{texto}">{_fmt(tot["transito"])} itens</div></td>
-      <td width="12"></td>
-      <td style="background:#fff5f4;border-radius:12px;padding:14px 16px" width="33%"><div style="font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em">Valor pendente · {_fmt(tot["total"])} itens</div>
+      <td style="background:#fff5f4;border-radius:12px;padding:14px 16px" width="50%"><div style="font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em">Valor pendente · {_fmt(tot["total"])} itens</div>
         <div style="font-size:24px;font-weight:800;color:#b42318">{_brl(tot["valor"])}</div></td>
     </tr></table>
   </td></tr>
   <tr><td style="padding:16px 32px 0">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid {linha};border-radius:12px;border-collapse:separate">
-      <tr><th style="{th};text-align:left">Base</th><th style="{th}">% devolvido</th><th style="{th}">Em trânsito</th><th style="{th}">Sacas</th>
+      <tr><th style="{th};text-align:left">Base</th><th style="{th}">% devolvido</th><th style="{th}">Sacas</th>
           <th style="{th}">Gaylords</th><th style="{th}">Pallets</th><th style="{th}">Pendente</th><th style="{th}">Valor</th></tr>
       {corpo}
     </table>
@@ -1118,7 +1113,7 @@ def enviar_resumo_pendencias_gdl(destinatarios: list[str], competencia: str, pra
                                         logo_src="cid:logo_loggi" if logo else LOGO_URL)
     valor = sum(r.get("valor", 0) for r in linhas)
     texto = "\n".join([f"Leves com saldo pendente — {competencia}" + (f" (prazo {prazo})" if prazo else ""), ""]
-                      + [f"- {r['sigla']}: {r['total']} itens pendentes ({r.get('transito', 0)} em trânsito), {_brl(r['valor'])}"
+                      + [f"- {r['sigla']}: {r['total']} itens pendentes, {_brl(r['valor'])}"
                          for r in linhas]
                       + ["", f"Total: {len(linhas)} bases, {_brl(valor)}", "Portal Leves · Loggi"])
     return enviar_email(destinatarios[0],
