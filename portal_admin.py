@@ -2189,6 +2189,42 @@ def _pendencias() -> None:
             if sem:
                 st.caption("Sem e-mail cadastrado (não recebem): " + ", ".join(sem))
 
+    # ---- Resumo de TODAS as bases com saldo pendente para os GDL ----
+    st.write("")
+    with st.container(key="ad-box-pd-gdl"):
+        gdls = [str(u.get("email", "")).strip() for u in dados.ler_usuarios()
+                if str(u.get("perfil", "")).lower() == "gdl" and u.get("ativo") and str(u.get("email", "")).strip()]
+        _md(f"<div class='ad-tit'>Enviar resumo de pendências para os GDL<span>{len(gdls)} GDL com e-mail · "
+            f"{_fmt(len(por_base))} base(s) do filtro com pendência · {dp.fmt_brl(por_base['valor'].sum())}</span></div>")
+        if not gdls:
+            st.caption("Nenhum usuário GDL ativo com e-mail cadastrado (Bases e usuários).")
+        elif por_base.empty:
+            st.caption("Nenhuma base com saldo pendente nos filtros escolhidos.")
+        else:
+            st.caption("Lista todas as bases com saldo pendente (não recebido no CD) em "
+                       f"{comp_rot}, respeitando os filtros acima. Cópia para materiais@ e gabrielle.batista@.")
+            if st.button(f"Enviar resumo de {comp_rot} para os GDL", icon=":material/forward_to_inbox:",
+                         key="ad-pd-gdl"):
+                nomes_gdl = _nomes_operacao()
+                linhas_gdl = [{
+                    "sigla": str(d), "nome": nomes_gdl.get(dp._normalizar(d), "") or "",
+                    "enviado": int(r["enviado"]), "recebido": int(r["recebido"]), "transito": int(r["transito"]),
+                    **{t_: int(r[t_]) if t_ in por_base.columns else 0 for t_ in TIPOS},
+                    "total": int(r["pendente"]), "valor": float(r["valor"]),
+                } for d, r in por_base.iterrows()]  # já ordenado pelo valor
+                with st.spinner("Enviando resumo..."):
+                    ok, msg = emailer.enviar_resumo_pendencias_gdl(gdls, comp_rot, f"{prazo:%d/%m/%Y}", linhas_gdl)
+                if ok:
+                    u = st.session_state.get("usuario") or {}
+                    dados.registrar_alerta({
+                        "data": dp.agora_sp().strftime("%Y-%m-%d %H:%M:%S"), "destino": "RESUMO PENDÊNCIAS GDL",
+                        "situacao": comp_rot, "dias_sem_devolver": "", "pendente": int(por_base["pendente"].sum()),
+                        "email": ", ".join(gdls), "enviado_por": u.get("nome", "")})
+                    st.success(f"Resumo enviado para {len(gdls)} GDL ({len(linhas_gdl)} bases, "
+                               f"{dp.fmt_brl(por_base['valor'].sum())}).")
+                else:
+                    st.error(msg)
+
     # ---- Fechamento da competência (baixa definitiva) ----
     st.write("")
     with st.container(key="ad-box-pd-fecha"):

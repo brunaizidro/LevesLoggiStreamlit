@@ -78,10 +78,11 @@ _DEVOLUCAO_ID_LOCK = threading.Lock()
 # cache, então um DataFrame já processado é descartado assim que a aba muda.
 _VERSOES = {"envios": 0, "usuarios": 0, "devolucoes": 0, "itens": 0, "cobrancas": 0, "config": 0, "chamados": 0,
             "alertas": 0}
-# A aba Envios é colada à mão uma vez por dia e tem ~90 mil linhas: relê-la
-# custa alguns segundos. Fica 6 h em cache; depois de colar os envios do dia,
-# use o botão "Atualizar dados" para forçar a releitura na hora.
-TTL_ENVIOS = 6 * 3600
+# A aba Envios é colada à mão e tem ~100 mil linhas: relê-la custa alguns
+# segundos. Fica 30 min em cache (com 6 h, envios colados durante o dia
+# demoravam a aparecer e o portal divergia dos e-mails). Para ver na hora,
+# use o botão "Atualizar dados".
+TTL_ENVIOS = 30 * 60
 # Abas pequenas. Toda gravação feita pelo portal já limpa o cache da aba
 # (limpar_cache), então o TTL só importa para edições feitas direto na planilha.
 TTL_ABAS = 600
