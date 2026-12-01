@@ -852,7 +852,8 @@ def conciliacao(mes: str) -> pd.DataFrame:
 
 @st.cache_data(ttl=data_extraction.TTL_ABAS, show_spinner=False, max_entries=48)
 def _conciliacao_cache(mes: str, versao_abas: tuple) -> pd.DataFrame:
-    cols =["destino", "tipo", "enviado", "devolvido", "cobrado", "em_aberto", "cobravel"]
+    cols =["destino", "tipo", "enviado", "devolvido", "cobrado", "em_aberto", "cobravel",
+           "pendente_receb", "em_transito"]
     env = envios_df()
     if env.empty:
         return pd.DataFrame(columns=cols)
@@ -885,9 +886,15 @@ def _conciliacao_cache(mes: str, versao_abas: tuple) -> pd.DataFrame:
         cb = int(cobrado_mes.get((dn, tipo), 0))
         # Todas as devoluções declaradas da competência comprometem o saldo.
         em_aberto = max(env_i - declarado - cb, 0)
+        # Pendente pelo recebimento: só baixa quando o CD confirma que chegou
+        # (usado em Pendências). A diferença para em_aberto é o que foi
+        # registrado pelo Leve e ainda está a caminho.
+        pendente_receb = max(env_i - min(r, env_i) - cb, 0)
+        em_transito = max(pendente_receb - em_aberto, 0)
         linhas.append({
             "destino": disp.get(dn, dn), "tipo": tipo, "enviado": env_i,
             "devolvido": min(r, env_i), "cobrado": min(cb, env_i),
             "em_aberto": em_aberto, "cobravel": em_aberto,
+            "pendente_receb": pendente_receb, "em_transito": em_transito,
         })
     return pd.DataFrame(linhas, columns=cols).sort_values(["destino", "tipo"]).reset_index(drop=True)

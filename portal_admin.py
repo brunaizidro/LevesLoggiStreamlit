@@ -1304,7 +1304,9 @@ def _acompanhamento() -> None:
     conc = conc[conc["tipo"].isin(TIPOS)] if not conc.empty else conc
     if not conc.empty:
         pv = (conc.assign(dn=conc["destino"].map(dp._normalizar))
-                  .pivot_table(index="dn", columns="tipo", values="cobravel", aggfunc="sum", fill_value=0))
+                  .pivot_table(index="dn", columns="tipo",
+                               values="pendente_receb" if "pendente_receb" in conc else "cobravel",
+                               aggfunc="sum", fill_value=0))
     else:
         pv = pd.DataFrame()
     for t_ in TIPOS:
@@ -1781,6 +1783,11 @@ def _nomes_operacao() -> dict:
     return nomes
 
 
+def _col_pend(df: pd.DataFrame) -> str:
+    """Coluna de pendente da tela: pelo recebimento no CD quando disponível."""
+    return "pend" if "pend" in df.columns else "cobravel"
+
+
 def _excel_pendencias_insumos(v: pd.DataFrame, tipos: list[str], titulo: str, subtitulo: str) -> bytes:
     """Pendências por base, insumo a insumo: enviado × devolvido × pendente.
 
@@ -1795,17 +1802,17 @@ def _excel_pendencias_insumos(v: pd.DataFrame, tipos: list[str], titulo: str, su
     nomes = _nomes_operacao()
     linhas = []
     for dest, g in v.groupby("destino"):
-        if int(g["cobravel"].sum()) <= 0:  # só bases com pendência
+        if int(g[_col_pend(g)].sum()) <= 0:  # só bases com pendência
             continue
         lin = {"sigla": str(dest), "operacao": nomes.get(dp._normalizar(dest), "") or "—"}
         for t in tipos:
             gt = g[g["tipo"] == t]
             lin[(t, "env")] = int(gt["enviado"].sum())
             lin[(t, "dev")] = int(gt["devolvido"].sum())
-            lin[(t, "pen")] = int(gt["cobravel"].sum())
+            lin[(t, "pen")] = int(gt[_col_pend(g)].sum())
         lin["env"] = int(g["enviado"].sum())
         lin["dev"] = int(g["devolvido"].sum())
-        lin["pen"] = int(g["cobravel"].sum())
+        lin["pen"] = int(g[_col_pend(g)].sum())
         lin["valor"] = float(g["valor"].sum())
         linhas.append(lin)
     linhas.sort(key=lambda x: (-x["valor"], -x["pen"]))
@@ -1980,7 +1987,15 @@ def _pendencias() -> None:
             st.button("Limpar filtros", icon=":material/filter_alt_off:", key="ad-pd-limpar",
                       on_click=_limpar_filtros_pend, width="stretch")
 
-    base["valor"] = base["cobravel"] * base["tipo"].map(lambda t: float(pr.get(t, 0) or 0))
+    # Pendente da tela = enviado − RECEBIDO no CD (só baixa quando o recebimento
+    # é confirmado). O que o Leve registrou e ainda não chegou fica "em trânsito".
+    # E-mail às bases e fechamento da cobrança continuam usando "cobravel".
+    preco_tipo = base["tipo"].map(lambda t: float(pr.get(t, 0) or 0))
+    base["pend"] = base["pendente_receb"] if "pendente_receb" in base else base["cobravel"]
+    base["transito"] = base["em_transito"] if "em_transito" in base else 0
+    base["valor"] = base["pend"] * preco_tipo
+    base["valor_transito"] = base["transito"] * preco_tipo
+    base["valor_cobravel"] = base["cobravel"] * preco_tipo
     v = base
     if op_sel:
         v = v[v["destino"].astype(str).isin(op_sel)]
@@ -2004,17 +2019,21 @@ def _pendencias() -> None:
     _md(f"<div class='pd-faixa {faixa[0]}'>{_e(faixa[1])}</div>")
 
     # ---- Cards ----
-    pend_itens = int(v["cobravel"].sum())
+    pend_itens = int(v["pend"].sum())
     valor = float(v["valor"].sum())
+    valor_transito = float(v["valor_transito"].sum())
+    itens_transito = int(v["transito"].sum())
     enviado = int(v["enviado"].sum())
     recebido = int(v["devolvido"].sum())
     taxa = 100 * recebido / enviado if enviado else 0
-    bases_pend = v.loc[v["cobravel"] > 0, "destino"].nunique()
+    bases_pend = v.loc[v["pend"] > 0, "destino"].nunique()
     bases_tot = v["destino"].nunique()
-    por_tipo = v.groupby("tipo")["cobravel"].sum()
+    por_tipo = v.groupby("tipo")["pend"].sum()
     detalhe_tipo = " · ".join(f"{_fmt(por_tipo.get(t, 0))} {NOME[t].lower()}" for t in tipos)
+    sub_valor = (f"inclui {dp.fmt_brl(valor_transito)} em trânsito ({_fmt(itens_transito)} itens)"
+                 if itens_transito else "não recebidos no CD × preço")
     cards = [
-        (dp.fmt_brl(valor), "VALOR PENDENTE", "itens não devolvidos × preço"),
+        (dp.fmt_brl(valor), "VALOR PENDENTE", sub_valor),
         (_fmt(pend_itens), "INSUMOS PENDENTES", detalhe_tipo),
         (f"{_fmt(bases_pend)}", "BASES COM PENDÊNCIA", f"de {_fmt(bases_tot)} bases com envio")
         if minha is None else
@@ -2028,9 +2047,10 @@ def _pendencias() -> None:
                      f"<div class='l'>{_e(rotulo)}</div><div class='s'>{_e(sub)}</div></div>", unsafe_allow_html=True)
 
     # ---- Por base ----
-    piv_q = v.pivot_table(index="destino", columns="tipo", values="cobravel", aggfunc="sum", fill_value=0).reindex(columns=tipos, fill_value=0)
+    piv_q = v.pivot_table(index="destino", columns="tipo", values="pend", aggfunc="sum", fill_value=0).reindex(columns=tipos, fill_value=0)
     agg = v.groupby("destino").agg(enviado=("enviado", "sum"), recebido=("devolvido", "sum"),
-                                   pendente=("cobravel", "sum"), valor=("valor", "sum"))
+                                   pendente=("pend", "sum"), transito=("transito", "sum"),
+                                   valor=("valor", "sum"))
     por_base = agg.join(piv_q)
     por_base["taxa"] = (100 * por_base["recebido"] / por_base["enviado"]).where(por_base["enviado"] > 0, 0)
     por_base = por_base[por_base["pendente"] > 0]  # só bases com pendência
@@ -2059,7 +2079,7 @@ def _pendencias() -> None:
         _md("<div class='ad-tit'>Pendente por insumo<span>quantidade e valor</span></div>")
         linhas = ""
         for t in tipos:
-            q = int(v.loc[v["tipo"] == t, "cobravel"].sum())
+            q = int(v.loc[v["tipo"] == t, "pend"].sum())
             val = float(v.loc[v["tipo"] == t, "valor"].sum())
             env_t = int(v.loc[v["tipo"] == t, "enviado"].sum())
             pct = 100 * q / env_t if env_t else 0
@@ -2075,9 +2095,10 @@ def _pendencias() -> None:
         if por_base.empty:
             _md("<div class='ad-vazio'>Nenhuma base com pendência nos filtros escolhidos.</div>")
         else:
-            cab = ["Base", "Enviado", "Recebido"] + [f"{NOME[t]} pend." for t in tipos] + ["Valor pendente", "% devolvido", "E-mail"]
+            cab = ["Base", "Enviado", "Recebido", "Em trânsito"] + [f"{NOME[t]} pend." for t in tipos] + ["Valor pendente", "% devolvido", "E-mail"]
             corpo = "".join(
                 f"<tr><td>{_e(d)}</td><td>{_fmt(r['enviado'])}</td><td>{_fmt(r['recebido'])}</td>"
+                f"<td>{_fmt(r['transito'])}</td>"
                 + "".join(f"<td class='b'>{_fmt(r[t])}</td>" for t in tipos)
                 + f"<td class='b'>{dp.fmt_brl(r['valor'])}</td><td>{r['taxa']:.0f}%</td>"
                 + (f"<td><span class='ad-pill verde'>Sim</span></td>" if emails.get(d) else "<td><span class='ad-pill vermelho'>Sem e-mail</span></td>")
@@ -2085,13 +2106,14 @@ def _pendencias() -> None:
                 for d, r in por_base.iterrows())
             tot = por_base.sum(numeric_only=True)
             rod = ("<tr class='tot'><td>Total</td>" + f"<td>{_fmt(tot['enviado'])}</td><td>{_fmt(tot['recebido'])}</td>"
+                   + f"<td>{_fmt(tot['transito'])}</td>"
                    + "".join(f"<td>{_fmt(tot[t])}</td>" for t in tipos) + f"<td>{dp.fmt_brl(tot['valor'])}</td><td></td><td></td></tr>")
             _md("<div class='ad-grade'><table class='ad-t2'><thead><tr>" + "".join(f"<th>{_e(c)}</th>" for c in cab)
                 + f"</tr></thead><tbody>{corpo}{rod}</tbody></table></div>")
             st.download_button("Exportar Excel",
                                _excel_pendencias_insumos(
                                    v, tipos, f"Pendências — {comp_rot}",
-                                   f"Devolvido = recebido no CD · o pendente já desconta devoluções a caminho do CD · "
+                                   f"Devolvido = recebido no CD · o pendente só baixa quando o CD confirma o recebimento · "
                                    f"gerado em {dp.agora_sp():%d/%m/%Y %H:%M}"),
                                file_name=f"pendencias_{mes}.xlsx",
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -2159,7 +2181,7 @@ def _pendencias() -> None:
         elif total_cobravel == 0:
             st.caption("Nenhum item pendente nesta competência. Nada a fechar.")
         else:
-            valor_total = float(base["valor"].sum())
+            valor_total = float(base["valor_cobravel"].sum())
             _md(f"<div class='pd-faixa amarelo'>Ao fechar, <b>{_fmt(total_cobravel)}</b> itens de <b>todas as bases</b> "
                 f"({dp.fmt_brl(valor_total)}) serão registrados como cobrados e recebem <b>baixa definitiva</b>: "
                 "saem do saldo e não aceitam mais devolução.</div>")
