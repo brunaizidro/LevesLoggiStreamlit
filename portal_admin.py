@@ -2173,7 +2173,10 @@ def _pendencias() -> None:
     st.write("")
     with st.container(key="ad-box-pd-fecha"):
         _md(f"<div class='ad-tit'>Fechar cobrança de {_e(comp_rot)}<span>registra o pendente como cobrado e dá baixa</span></div>")
-        total_cobravel = int(base["cobravel"].sum())  # sempre todas as bases e insumos
+        # Cobra só o que NÃO foi recebido no CD até o prazo (mesma conta da tela):
+        # o que ainda estiver em trânsito no fechamento também é cobrado.
+        total_cobravel = int(base["pend"].sum())  # sempre todas as bases e insumos
+        total_transito = int(base["transito"].sum())
         if fechada:
             st.success(f"{comp_rot} já foi fechada. Os itens cobrados receberam baixa e não aceitam mais devolução.")
         elif not fechavel:
@@ -2181,19 +2184,24 @@ def _pendencias() -> None:
         elif total_cobravel == 0:
             st.caption("Nenhum item pendente nesta competência. Nada a fechar.")
         else:
-            valor_total = float(base["valor_cobravel"].sum())
+            valor_total = float(base["valor"].sum())
+            aviso_transito = (
+                f" Inclui <b>{_fmt(total_transito)}</b> itens registrados pelos Leves que <b>não foram recebidos no CD "
+                f"até {prazo:%d/%m/%Y}</b> (em trânsito): também serão cobrados."
+                if total_transito else ""
+            )
             _md(f"<div class='pd-faixa amarelo'>Ao fechar, <b>{_fmt(total_cobravel)}</b> itens de <b>todas as bases</b> "
-                f"({dp.fmt_brl(valor_total)}) serão registrados como cobrados e recebem <b>baixa definitiva</b>: "
-                "saem do saldo e não aceitam mais devolução.</div>")
+                f"({dp.fmt_brl(valor_total)}) não recebidos no CD serão registrados como cobrados e recebem "
+                f"<b>baixa definitiva</b>: saem do saldo e não aceitam mais devolução.{aviso_transito}</div>")
             confirma = st.checkbox("Confirmo o fechamento desta competência (ação irreversível).", key=f"ad-pd-conf-{mes}")
             if st.button("Registrar cobrança e dar baixa", icon=":material/gavel:", type="primary",
                          disabled=not confirma, key=f"ad-pd-fechar-{mes}"):
                 from datetime import datetime
                 agora = datetime.now(dp.TZ).strftime("%Y-%m-%d %H:%M:%S")
                 quem = (st.session_state.get("usuario") or {}).get("nome", "admin")
-                cobraveis = base[base["cobravel"] > 0]
+                cobraveis = base[base["pend"] > 0]
                 rows = [{"id": f"COB-{mes}-{i:03d}", "data": agora, "competencia": mes, "destino": r["destino"],
-                         "tipo": r["tipo"], "qtd": int(r["cobravel"]), "prazo_dias": f"{prazo:%d/%m/%Y}", "gerado_por": quem}
+                         "tipo": r["tipo"], "qtd": int(r["pend"]), "prazo_dias": f"{prazo:%d/%m/%Y}", "gerado_por": quem}
                         for i, (_, r) in enumerate(cobraveis.iterrows(), start=1)]
                 dados.registrar_cobrancas(rows)
                 st.success(f"Cobrança de {comp_rot} registrada. Itens baixados.")
