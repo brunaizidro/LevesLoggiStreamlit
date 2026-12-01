@@ -22,6 +22,7 @@ CSS = """
 :root{--azul:#006aff;--azul-claro:#00baff;--azul-bg:#eaf3ff;--texto:#14213d;--texto-2:#66728a;--linha:#e3e9f2}
 [data-testid="stApp"] *:not([data-testid="stIconMaterial"]):not(.material-symbols-rounded){font-family:Montserrat,sans-serif!important}
 [data-testid="stApp"],[data-testid="stMain"],[data-testid="stAppViewContainer"]{background:#ffffff!important}
+[data-testid="InputInstructions"]{display:none!important}
 [data-testid="stHeader"],[data-testid="stToolbar"],[data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"]{display:none!important}
 [data-testid="stMainBlockContainer"]{max-width:100%!important;padding:0!important}
 .st-key-lg-tela > [data-testid="stHorizontalBlock"]{gap:0!important;min-height:100vh;align-items:stretch!important}

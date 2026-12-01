@@ -119,6 +119,8 @@ _CSS = """
 :root{--azul:#006aff;--azul-claro:#00baff;--azul-bg:#eaf3ff;--texto:#14213d;--texto-2:#66728a;--linha:#e6ebf3;
   --fundo:#f5f8fc;--verde:#0f7b5f;--verde-bg:#e3f6ee;--amarelo:#8a5a00;--amarelo-bg:#fdf0d5;--vermelho:#b42318;--vermelho-bg:#fdecea}
 [data-testid="stApp"] *:not([data-testid="stIconMaterial"]):not(.material-symbols-rounded){font-family:Montserrat,sans-serif!important}
+/* Esconde o aviso "Press Enter to submit form / to apply" dos campos */
+[data-testid="InputInstructions"]{display:none!important}
 [data-testid="stApp"] [data-testid="stIconMaterial"]{font-family:"Material Symbols Rounded"!important;font-weight:400!important}
 [data-testid="stApp"],[data-testid="stMain"],[data-testid="stAppViewContainer"]{background:#ffffff!important;color:var(--texto)}
 [data-testid="stHeader"],[data-testid="stToolbar"],[data-testid="stSidebarCollapsedControl"],[data-testid="collapsedControl"],
@@ -761,7 +763,7 @@ def _receber(scan_id, scan_token) -> None:
             st.rerun()
     with c2, st.container(key="ad-box-rec-contar"):
         _md("<div class='ad-tit'>Contar e confirmar<span>ajuste se a contagem for diferente</span></div>")
-        with st.form(f"ad-rec-form-{dev['id']}", border=False):
+        with st.form(f"ad-rec-form-{dev['id']}", border=False, enter_to_submit=False):
             recebidos = {}
             for i in itens:
                 recebidos[i["tipo"]] = st.number_input(
@@ -896,7 +898,7 @@ def _devolucao_base() -> None:
                     f"<div class='dv-sub'>itens pendentes em {_e(rot)}</div>")
         else:
             st.write("")
-            with st.form(f"ad-dev-form-{destino}-{mes}", border=False):
+            with st.form(f"ad-dev-form-{destino}-{mes}", border=False, enter_to_submit=False):
                 cols = st.columns(4, gap="medium")
                 qtds = {}
                 for col, t in zip(cols[:3], TIPOS):

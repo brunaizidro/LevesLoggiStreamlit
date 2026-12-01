@@ -446,7 +446,7 @@ def _form_devolucao(user: dict, destino: str, mes: str, rotulo: str) -> None:
             "Não há saldo para devolver neste mês. Novos envios liberam saldo automaticamente.</div>")
         return
 
-    with st.form("lv-form-dev", clear_on_submit=True):
+    with st.form("lv-form-dev", clear_on_submit=True, enter_to_submit=False):
         cols = st.columns(3, gap="medium")
         qtds = {}
         for col, t in zip(cols, TIPOS):
