@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import glob
 import os
+import sys
 import threading
 from datetime import datetime
 
@@ -520,11 +521,26 @@ def _num_chamado(v) -> int:
     return int(dig) if dig else 0
 
 
+def _ultimo_chamado_registrado() -> int:
+    """Último número de chamado já usado (chave "ultimo_chamado" da Config, lida sem cache).
+
+    Guardado à parte da aba Chamados: se linhas forem apagadas da aba, o número
+    não volta a ser usado (antes isso gerou dois CH-00206).
+    """
+    try:
+        for row in _aba(ABA_CONFIG, CAB_CONFIG).get_all_values()[1:]:
+            if row and str(row[0]).strip() == "ultimo_chamado":
+                return _num_chamado(row[1] if len(row) > 1 else "")
+    except Exception:  # noqa: BLE001
+        pass
+    return 0
+
+
 def proximo_numero_chamado() -> int:
-    """Próximo número sequencial de chamado (lido sem cache, direto da aba)."""
+    """Próximo número sequencial de chamado (lido sem cache, direto da aba e da Config)."""
     ws = _aba(ABA_CHAMADOS, CAB_CHAMADOS)
     usados = [_num_chamado(v) for v in ws.col_values(1)[1:]]
-    maior = max(usados, default=0)
+    maior = max(usados + [_ultimo_chamado_registrado()], default=0)
     try:
         inicial = int(str(get_config().get("chamado_inicial", "") or CHAMADO_INICIAL))
     except ValueError:
@@ -617,13 +633,26 @@ def registrar_chamado(chamado: dict, enviar) -> tuple[bool, str, str]:
     O lock evita que duas aberturas simultâneas (no mesmo servidor) peguem o
     mesmo número. Só grava a linha se o e-mail saiu.
     """
+    import time as _time
+
     with _CHAMADO_LOCK:
-        numero = f"CH-{proximo_numero_chamado():05d}"
+        n = proximo_numero_chamado()
+        numero = f"CH-{n:05d}"
         ok, msg = enviar(numero)
         if ok:
-            ws = _aba(ABA_CHAMADOS, CAB_CHAMADOS)
-            ws.append_row([numero] + [chamado.get(c, "") for c in CAB_CHAMADOS[1:]],
-                          value_input_option="RAW")
+            # O número saiu no e-mail: fica reservado mesmo que a linha suma da aba depois.
+            try:
+                set_config({"ultimo_chamado": n})
+            except Exception as e:  # noqa: BLE001
+                print(f"[chamados] não gravou ultimo_chamado={n}: {e}", file=sys.stderr)
+            linha = [numero] + [chamado.get(c, "") for c in CAB_CHAMADOS[1:]]
+            for tentativa in range(3):  # o e-mail já saiu: insiste para não perder o registro
+                try:
+                    _aba(ABA_CHAMADOS, CAB_CHAMADOS).append_row(linha, value_input_option="RAW")
+                    break
+                except Exception as e:  # noqa: BLE001
+                    print(f"[chamados] falha ao gravar {numero} (tentativa {tentativa + 1}): {e}", file=sys.stderr)
+                    _time.sleep(1.5 * (tentativa + 1))
             limpar_cache("chamados")
     return ok, msg, numero
 
