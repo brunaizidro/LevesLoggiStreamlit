@@ -60,8 +60,10 @@ PAGINAS = [p for _, itens in MENU for p, _ in itens]
 PAGINAS_PERFIL = {
     "gdl": {"Envios", "Devoluções", "Pendências", "Acompanhamento", "Cobranças", "Bases e usuários", "Manual e ajuda"},
     "operacao": {"Envios", "Devoluções", "Cobranças", "Manual e ajuda"},
+    # Almox (perfil Recebimento): só confere devoluções no CD, com a mesma tela do admin.
+    "recebimento": {"Recebimentos", "Manual e ajuda"},
 }
-PAPEL_PERFIL = {"admin": "Gestão de Materiais", "gdl": "GDL"}
+PAPEL_PERFIL = {"admin": "Gestão de Materiais", "gdl": "GDL", "recebimento": "Recebimento"}
 
 
 def _usuario() -> dict:
@@ -70,7 +72,7 @@ def _usuario() -> dict:
 
 def _perfil() -> str:
     p = str(_usuario().get("perfil", "")).strip().lower()
-    return p if p in ("admin", "gdl") else "operacao"
+    return p if p in ("admin", "gdl", "recebimento") else "operacao"
 
 
 def _eh_admin() -> bool:
@@ -2711,14 +2713,15 @@ def render(user: dict, logout) -> None:
     st.html(_CSS)
     scan_id = st.query_params.get("dev")
     scan_token = st.query_params.get("t")
-    if scan_id and _eh_admin() and not st.session_state.get("_ad_scan_visto") == scan_id:
+    if (scan_id and (_eh_admin() or _perfil() == "recebimento")
+            and not st.session_state.get("_ad_scan_visto") == scan_id):
         st.session_state["_ad_scan_visto"] = scan_id
         st.session_state[CHAVE] = "Recebimentos"
         st.session_state[CHAVE_SUB] = "Receber no CD"
-    pagina = st.session_state.get(CHAVE, "Envios")
-    permitidas = {n for _, itens in _menu() for n, _ in itens}
-    if pagina not in permitidas:  # também barra página de outro perfil guardada na sessão
-        pagina = "Envios"
+    ordem = [n for _, itens in _menu() for n, _ in itens]
+    pagina = st.session_state.get(CHAVE) or ordem[0]
+    if pagina not in ordem:  # também barra página de outro perfil guardada na sessão
+        pagina = "Envios" if "Envios" in ordem else ordem[0]
     _sidebar(user, pagina, logout)
     try:
         if pagina == "Início":
