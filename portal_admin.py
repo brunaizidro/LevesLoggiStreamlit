@@ -131,9 +131,10 @@ _CSS = """
 [data-testid="stApp"] *:not([data-testid="stIconMaterial"]):not(.material-symbols-rounded){font-family:Montserrat,sans-serif!important}
 /* Esconde o aviso "Press Enter to submit form / to apply" dos campos */
 [data-testid="InputInstructions"]{display:none!important}
-/* Devoluções: rótulo da foto do veículo em negrito forte */
+/* Devoluções: rótulo da foto do veículo no mesmo negrito dos outros campos (ex.: Placa do veículo) */
 [data-testid="stFileUploader"] [data-testid="stWidgetLabel"] p,
-[data-testid="stFileUploader"] [data-testid="stWidgetLabel"] strong{font-weight:800!important;color:#14213d!important}
+[data-testid="stFileUploader"] [data-testid="stWidgetLabel"] strong{font-weight:700!important;
+  font-size:13.5px!important;color:#14213d!important}
 /* Devoluções: pergunta do mês em destaque (admin e Leve) */
 /* mais específico que a regra geral [class*="st-key-ad-box-"] (que dá padding às caixas) */
 div[class*="st-key-ad-box-"].st-key-ad-box-dev-mes{background:transparent!important;border:0!important;
