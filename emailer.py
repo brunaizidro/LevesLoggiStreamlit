@@ -1037,30 +1037,33 @@ def corpo_resumo_pendencias_gdl(competencia: str, prazo: str, linhas: list[dict]
     """
     azul, texto, texto2, linha = "#006aff", "#14213d", "#66728a", "#e3e9f2"
     fonte = "Montserrat,Segoe UI,Arial,Helvetica,sans-serif"
-    th = (f"font-size:10.5px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.05em;"
-          f"padding:9px 5px;border-bottom:1px solid {linha};text-align:center")
-    td = f"padding:8px 5px;border-bottom:1px solid {linha};font-size:12.5px;color:{texto};text-align:center"
-    tot = {"SACA": 0, "GAYLORD": 0, "PALLET": 0, "total": 0, "valor": 0.0, "transito": 0, "enviado": 0, "recebido": 0}
-    corpo = ""
+    # Estilos da tabela definidos UMA vez (classes) em vez de repetidos em cada
+    # célula: com ~150 bases o e-mail passava de 102 KB e o Gmail cortava o fim.
+    estilo = (f"<style>table.lt td{{padding:8px 5px;border-bottom:1px solid {linha};font-size:12.5px;color:{texto};"
+              f"text-align:center}}table.lt th{{font-size:10.5px;font-weight:700;color:#8a96aa;text-transform:uppercase;"
+              f"letter-spacing:.05em;padding:9px 5px;border-bottom:1px solid {linha};text-align:center}}"
+              f"table.lt .l{{text-align:left}}.sg{{color:{azul};font-weight:700}}.nm{{font-size:11px;color:{texto2}}}"
+              f".pe{{font-weight:800;color:#b42318}}.vl{{font-weight:700}}.g{{color:#0f7b5f;font-weight:700}}"
+              f".a{{color:#9a6700;font-weight:700}}.r{{color:#b42318;font-weight:700}}"
+              f"table.lt tr.tt td{{font-weight:800;border-bottom:0}}</style>")
+    tot = {"SACA": 0, "GAYLORD": 0, "PALLET": 0, "total": 0, "valor": 0.0, "enviado": 0, "recebido": 0}
+    partes = []
     for r in linhas:
         for k in tot:
             tot[k] += r.get(k, 0) or 0
         pct = 100 * (r.get("recebido", 0) or 0) / r["enviado"] if r.get("enviado") else 0
-        cor_pct = "#0f7b5f" if pct >= 80 else ("#9a6700" if pct >= 40 else "#b42318")
-        corpo += (f'<tr><td style="{td};text-align:left"><b style="color:{azul}">{_escape(r["sigla"])}</b>'
-                  f'<div style="font-size:11px;color:{texto2}">{_escape(r.get("nome", ""))}</div></td>'
-                  f'<td style="{td};color:{cor_pct};font-weight:700">{pct:.0f}%</td>'
-                  f'<td style="{td}">{_fmt(r["SACA"])}</td><td style="{td}">{_fmt(r["GAYLORD"])}</td>'
-                  f'<td style="{td}">{_fmt(r["PALLET"])}</td><td style="{td};font-weight:800;color:#b42318">{_fmt(r["total"])}</td>'
-                  f'<td style="{td};font-weight:700">{_brl(r["valor"])}</td></tr>')
+        cls = "g" if pct >= 80 else ("a" if pct >= 40 else "r")
+        partes.append(f'<tr><td class="l"><span class="sg">{_escape(r["sigla"])}</span>'
+                      f'<div class="nm">{_escape(r.get("nome", ""))}</div></td>'
+                      f'<td class="{cls}">{pct:.0f}%</td><td>{_fmt(r["SACA"])}</td><td>{_fmt(r["GAYLORD"])}</td>'
+                      f'<td>{_fmt(r["PALLET"])}</td><td class="pe">{_fmt(r["total"])}</td>'
+                      f'<td class="vl">{_brl(r["valor"])}</td></tr>')
     pct_tot = 100 * tot["recebido"] / tot["enviado"] if tot["enviado"] else 0
-    tdt = f"{td};font-weight:800;border-bottom:0"
-    corpo += (f'<tr><td style="{tdt};text-align:left">Total · {len(linhas)} base(s)</td>'
-              f'<td style="{tdt}">{pct_tot:.0f}%</td>'
-              f'<td style="{tdt}">{_fmt(tot["SACA"])}</td><td style="{tdt}">{_fmt(tot["GAYLORD"])}</td>'
-              f'<td style="{tdt}">{_fmt(tot["PALLET"])}</td><td style="{tdt};color:#b42318">{_fmt(tot["total"])}</td>'
-              f'<td style="{tdt}">{_brl(tot["valor"])}</td></tr>')
-    return f"""<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#f3f6fa">
+    partes.append(f'<tr class="tt"><td class="l">Total · {len(linhas)} base(s)</td><td>{pct_tot:.0f}%</td>'
+                  f'<td>{_fmt(tot["SACA"])}</td><td>{_fmt(tot["GAYLORD"])}</td><td>{_fmt(tot["PALLET"])}</td>'
+                  f'<td class="pe">{_fmt(tot["total"])}</td><td>{_brl(tot["valor"])}</td></tr>')
+    corpo = "".join(partes)
+    return f"""<!doctype html><html><head><meta charset="utf-8">{estilo}</head><body style="margin:0;padding:0;background:#f3f6fa">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6fa;padding:28px 12px;font-family:{fonte}">
 <tr><td align="center">
 <table role="presentation" width="760" cellpadding="0" cellspacing="0" style="max-width:760px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid {linha}">
@@ -1088,9 +1091,8 @@ def corpo_resumo_pendencias_gdl(competencia: str, prazo: str, linhas: list[dict]
     </tr></table>
   </td></tr>
   <tr><td style="padding:16px 32px 0">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid {linha};border-radius:12px;border-collapse:separate">
-      <tr><th style="{th};text-align:left">Base</th><th style="{th}">% devolvido</th><th style="{th}">Sacas</th>
-          <th style="{th}">Gaylords</th><th style="{th}">Pallets</th><th style="{th}">Pendente</th><th style="{th}">Valor</th></tr>
+    <table class="lt" role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid {linha};border-radius:12px;border-collapse:separate">
+      <tr><th class="l">Base</th><th>% devolvido</th><th>Sacas</th><th>Gaylords</th><th>Pallets</th><th>Pendente</th><th>Valor</th></tr>
       {corpo}
     </table>
   </td></tr>
