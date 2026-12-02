@@ -723,8 +723,16 @@ def _receber(scan_id, scan_token) -> None:
                          key="ad-rec-vazia")
             st.success("Nenhuma devolução aguardando recebimento.")
             return
+        # Valor declarado de cada devolução (quantidade × preço do insumo), para conferência.
+        pr_rec = dp.precos()
+        its_all = dp.itens_df()
+        its_all = its_all[its_all["id_devolucao"].isin(set(lista["id"]))] if not its_all.empty else its_all
+        valor_dev = ({} if its_all.empty else
+                     (its_all["qtd_declarada"] * its_all["tipo"].map(lambda t: float(pr_rec.get(str(t).upper(), 0) or 0)))
+                     .groupby(its_all["id_devolucao"]).sum().to_dict())
         opcoes = {
-            f"{r['id']} — {r['destino']} · {_fmt(r['total_declarado'])} itens · {STATUS.get(str(r['status']).upper(), (r['status'],))[0]}": r["id"]
+            f"{r['id']} — {r['destino']} · {_fmt(r['total_declarado'])} itens · "
+            f"{dp.fmt_brl(valor_dev.get(r['id'], 0))} · {STATUS.get(str(r['status']).upper(), (r['status'],))[0]}": r["id"]
             for _, r in lista.iterrows()
         }
         idx = 0
@@ -779,11 +787,17 @@ def _receber(scan_id, scan_token) -> None:
     st.write("")
     c1, c2 = st.columns([1.35, 1], gap="medium")
     with c1, st.container(key="ad-box-rec-decl"):
+        pr_un = dp.precos()
+        unit = {i["tipo"]: float(pr_un.get(i["tipo"], 0) or 0) for i in itens}
+        valor_decl = sum(i["qtd_declarada"] * unit[i["tipo"]] for i in itens)
         _md("<div class='ad-tit'>Itens declarados<span>conforme o romaneio</span></div>"
-            "<table class='ad-t2'><thead><tr><th>Insumo</th><th>Quantidade</th></tr></thead><tbody>"
-            + "".join(f"<tr><td>{_e(NOME.get(i['tipo'], i['tipo']).upper())}</td><td class='b'>{_fmt(i['qtd_declarada'])}</td></tr>"
+            "<table class='ad-t2'><thead><tr><th>Insumo</th><th>Quantidade</th><th>Custo unitário</th>"
+            "<th>Valor total</th></tr></thead><tbody>"
+            + "".join(f"<tr><td>{_e(NOME.get(i['tipo'], i['tipo']).upper())}</td><td class='b'>{_fmt(i['qtd_declarada'])}</td>"
+                      f"<td>{dp.fmt_brl(unit[i['tipo']])}</td><td class='b'>{dp.fmt_brl(i['qtd_declarada'] * unit[i['tipo']])}</td></tr>"
                       for i in itens)
-            + f"<tr class='tot'><td>Total declarado</td><td>{_fmt(total_decl)}</td></tr></tbody></table>")
+            + f"<tr class='tot'><td>Total declarado</td><td>{_fmt(total_decl)}</td><td></td>"
+              f"<td>{dp.fmt_brl(valor_decl)}</td></tr></tbody></table>")
         st.write("")
         if st.button("Aceitar o declarado sem contar", icon=":material/done_all:", key=f"ad-rec-aceitar-{dev['id']}",
                      width="stretch"):
