@@ -1066,11 +1066,14 @@ def _devolucao_base() -> None:
                 placa = c1.text_input("Placa do veículo", placeholder="ABC1D23", key=f"ad-dev-placa-{destino}")
                 obs = c2.text_input("Observação (opcional)", placeholder="Alguma particularidade desta devolução",
                                     key=f"ad-dev-obs-{destino}")
+                foto_obrig = _perfil() == "operacao"  # o Leve é obrigado; o admin (registro manual) não
                 fotos_up = st.file_uploader(
-                    f"Fotos da devolução (opcional, até {MAX_FOTOS_DEV})", type=["jpg", "jpeg", "png", "webp"],
+                    "Foto do veículo carregado com os insumos"
+                    + (f" (obrigatória, até {MAX_FOTOS_DEV})" if foto_obrig else f" (até {MAX_FOTOS_DEV})"),
+                    type=["jpg", "jpeg", "png", "webp"],
                     accept_multiple_files=True, key=f"ad-dev-fotos-{destino}-{mes}",
-                    help="Fotos dos insumos que estão sendo devolvidos. Vão por e-mail para o time de Materiais "
-                         "junto com o número da devolução.")
+                    help="Tire a foto com o veículo carregado, mostrando os insumos que estão sendo devolvidos. "
+                         "Ela vai para o time de Materiais junto com o número da devolução.")
                 enviar = st.form_submit_button("Registrar devolução e gerar romaneio", icon=":material/assignment_return:",
                                                type="primary")
             if criada:
@@ -1087,6 +1090,8 @@ def _devolucao_base() -> None:
                 fotos_up = list(fotos_up or [])
                 if not itens:
                     st.error("Informe a quantidade de pelo menos um insumo.")
+                elif foto_obrig and not fotos_up:
+                    st.error("Anexe a foto do veículo carregado com os insumos para registrar a devolução.")
                 elif len(fotos_up) > MAX_FOTOS_DEV:
                     st.error(f"Envie no máximo {MAX_FOTOS_DEV} fotos.")
                 elif any(f.size > 15 * 1024 * 1024 for f in fotos_up):
