@@ -15,6 +15,8 @@ import data_extraction as dados
 CAMPOS_OBRIGATORIOS = ["smtp_host", "smtp_port", "smtp_user", "smtp_from"]
 LOGO_URL = "https://raw.githubusercontent.com/brunaizidro/LevesLoggiStreamlit/master/image_simbolo_lebre.png"
 EMAIL_COPIA_FIXA = "materiais@loggi.com"
+# Endereço do portal oficial (botões dos e-mails).
+PORTAL_URL = "https://levesloggiapp-1.streamlit.app/"
 # Cópias extras (CC visível) do e-mail de pendências, além de materiais@.
 COPIAS_PENDENCIA = ["gabrielle.batista@loggi.com"]
 
@@ -623,7 +625,7 @@ def enviar_confirmacao(email_destino: str, nome: str, mensagem: str, chamado: st
 
 def enviar_duvida(nome: str, email_remetente: str, mensagem: str,
                   anexos: list[tuple[str, bytes, str]] | None = None,
-                  base: str = "", origem: str = "") -> tuple[bool, str]:
+                  base: str = "", origem: str = "", copias: list[str] | None = None) -> tuple[bool, str]:
     from datetime import datetime
     from zoneinfo import ZoneInfo
 
@@ -654,10 +656,14 @@ def enviar_duvida(nome: str, email_remetente: str, mensagem: str,
             logo_src="cid:logo_loggi" if logo else "",
         )
         # A busca do Gmail não diferencia maiúsculas: o filtro "[Dúvida Portal LEVES]" segue valendo.
-        assunto = (f"[Dúvida Portal Leves] Chamado {chamado} · {nome or email_remetente}"
-                   + (f" ({base})" if base else ""))
+        if str(origem).startswith("Contestação"):
+            assunto = (f"[Contestação Portal Leves] Chamado {chamado} · {nome or email_remetente}"
+                       + (f" ({base})" if base else "") + f" · {origem.split('·', 1)[-1].strip()}")
+        else:
+            assunto = (f"[Dúvida Portal Leves] Chamado {chamado} · {nome or email_remetente}"
+                       + (f" ({base})" if base else ""))
         return enviar_email(destino, assunto, html, reply_to=email_remetente, anexos=anexos,
-                            corpo_texto=texto,
+                            corpo_texto=texto, copias=copias,
                             imagens_inline=[("logo_loggi", logo, "image/png")] if logo else None)
 
     registro = {"data": f"{agora:%Y-%m-%d %H:%M:%S}", "nome": nome, "email": email_remetente,
@@ -754,7 +760,7 @@ def _tabela_resumo_devolucao(itens: list[dict], precos: dict | None = None) -> t
 def corpo_pendencia(
     operacao: str, itens: list[dict], total: int, precos: dict | None = None,
     competencia_label: str | None = None, prazo: str | None = None,
-    logo_src: str = "cid:logo_loggi",
+    logo_src: str = "cid:logo_loggi", link_contestar: str | None = None,
 ) -> str:
     """E-mail de pendências no mesmo visual dos chamados: cartão branco, faixa
     azul, logo da Loggi, quadro por insumo e botão para registrar a devolução."""
@@ -819,10 +825,11 @@ def corpo_pendencia(
   </td></tr>
   <tr><td align="center" style="padding:24px 32px 6px">
     <a href="{link_portal}" style="display:inline-block;background:{azul};color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:13px 26px;border-radius:10px">Registrar devolução no portal</a>
+    {('<a href="' + link_contestar + '" style="display:inline-block;margin-left:8px;background:#ffffff;color:' + azul + ';border:1.5px solid ' + azul + ';text-decoration:none;font-weight:700;font-size:14px;padding:11.5px 24px;border-radius:10px">Contestar valores</a>') if link_contestar else ''}
   </td></tr>
   <tr><td style="padding:16px 32px 0;font-size:13px;line-height:1.65;color:{texto2}">
     Regularize a devolução o quanto antes para evitar descontos. Se os números não baterem com o que você tem na base,
-    responda este e-mail ou abra um chamado no portal que ajustamos antes do desconto.
+    {'clique em <b>Contestar valores</b> e explique o que não confere: a contestação vai direto para o time de Materiais, que ajusta antes do desconto.' if link_contestar else 'responda este e-mail ou abra um chamado no portal que ajustamos antes do desconto.'}
   </td></tr>
   <tr><td style="padding:22px 32px 26px">
     <div style="border-top:1px solid {linha};padding-top:14px;font-size:11px;color:#97a2b4;line-height:1.6">
@@ -837,17 +844,21 @@ def enviar_pendencia(
     destinatario: str, operacao: str, itens: list[dict], total: int,
     precos: dict | None = None, competencia_label: str | None = None,
     destinatarios_adicionais: list[str] | None = None, prazo: str | None = None,
+    competencia: str | None = None,
 ) -> tuple[bool, str]:
     logo = _logo_loggi()
+    # Link que abre o portal direto no formulário de contestação daquele mês.
+    link_contestar = f"{PORTAL_URL}?contestar={competencia}" if competencia else None
     corpo = corpo_pendencia(operacao, itens, total, precos, competencia_label, prazo,
-                            logo_src="cid:logo_loggi" if logo else LOGO_URL)
+                            logo_src="cid:logo_loggi" if logo else LOGO_URL, link_contestar=link_contestar)
     texto = "\n".join(
         [f"Olá, {operacao}.", "",
          f"Pendência de devolução de insumos — competência {competencia_label or ''}"
          + (f" (prazo {prazo})" if prazo else "") + ":"]
         + [f"- {str(i.get('tipo', '')).title()}: {_fmt(i.get('pendente', 0))} pendente(s)" for i in itens]
         + ["", "Registre a devolução no portal: https://levesloggiapp-1.streamlit.app/",
-           "Se os números não baterem, responda este e-mail.", "Portal Leves · Loggi"])
+           (f"Se os números não baterem, conteste aqui: {link_contestar}" if link_contestar
+            else "Se os números não baterem, responda este e-mail."), "Portal Leves · Loggi"])
     # Assunto curto: sigla, competência e prazo (o nome completo da operação vai no corpo).
     import re as _re
     m = _re.search(r"\(([^()]+)\)\s*$", str(operacao))
