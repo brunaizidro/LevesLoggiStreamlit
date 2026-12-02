@@ -65,7 +65,7 @@ def form_contato(key: str, nome: str = "", email: str = "", horizontal: bool = F
     usado na janela de suporte da tela de login.
     `contestacao`: rótulo do mês (ex.: "Novembro/2026") quando a base veio pelo
     botão "Contestar valores" do e-mail de pendência; o chamado é gravado como
-    contestação daquele mês e vai também para os GDL.
+    contestação daquele mês (só o time de Materiais/admin recebe e vê).
     """
     if not emailer.email_suporte() or not emailer.smtp_configurado():
         st.caption("Canal de dúvidas indisponível no momento.")
@@ -127,20 +127,16 @@ def form_contato(key: str, nome: str = "", email: str = "", horizontal: bool = F
         origem = "tela de login" if not u else {"admin": "Portal (administrador)", "gdl": "Portal (GDL)",
                                                  "recebimento": "Portal (recebimento)"}.get(
                                                      str(u.get("perfil", "")).lower(), "Portal (base)")
-        copias = None
         if contestacao:
+            # Contestação fica só com o time de Materiais (admin); os GDL não recebem.
             origem = f"Contestação · {contestacao}"
-            # Os GDL acompanham as contestações e entram em contato com a base.
-            import data_extraction
-            copias = [str(x.get("email", "")).strip() for x in data_extraction.ler_usuarios()
-                      if str(x.get("perfil", "")).lower() == "gdl" and x.get("ativo") and str(x.get("email", "")).strip()]
         ok, resp = emailer.enviar_duvida(nome_in, email_in, msg_in, anexos=anexos or None,
-                                         base=base, origem=origem, copias=copias)
+                                         base=base, origem=origem)
         if ok:
             st.session_state[ts_key] = time.time()
             if contestacao:
                 st.session_state.pop("_contestar", None)
-                st.success(f"Contestação {resp} registrada. O time de Materiais e os GDL vão analisar e "
+                st.success(f"Contestação {resp} registrada. O time de Materiais vai analisar e "
                            f"retornar por e-mail. {SLA_TEXTO}")
             else:
                 st.success(f"Chamado {resp} aberto. {SLA_TEXTO} Retornaremos por e-mail.")

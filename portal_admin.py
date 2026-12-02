@@ -58,7 +58,7 @@ PAGINAS = [p for _, itens in MENU for p, _ in itens]
 #    nem fecha cobrança; cadastra apenas usuários de operação.
 #  - Leve: só a própria base (filtro de operação fixo) e registra as devoluções dela.
 PAGINAS_PERFIL = {
-    "gdl": {"Envios", "Devoluções", "Pendências", "Acompanhamento", "Cobranças", "Chamados", "Bases e usuários", "Manual e ajuda"},
+    "gdl": {"Envios", "Devoluções", "Pendências", "Acompanhamento", "Cobranças", "Bases e usuários", "Manual e ajuda"},
     "operacao": {"Envios", "Devoluções", "Cobranças", "Manual e ajuda"},
     # Almox (perfil Recebimento): só confere devoluções no CD, com a mesma tela do admin.
     "recebimento": {"Recebimentos", "Manual e ajuda"},
@@ -2236,8 +2236,9 @@ def _pendencias() -> None:
         if por_base.empty:
             _md("<div class='ad-vazio'>Nenhuma base com pendência nos filtros escolhidos.</div>")
         else:
+            ver_contest = _eh_admin()  # contestações: só o admin (o GDL também abre esta tela)
             cab = (["Base", "Enviado", "Recebido", "Em trânsito"] + [f"{NOME[t]} pend." for t in tipos]
-                   + ["Valor pendente", "% devolvido", "E-mail", "Último e-mail", "Contestação"])
+                   + ["Valor pendente", "% devolvido", "E-mail", "Último e-mail"] + (["Contestação"] if ver_contest else []))
 
             def _col_contest(d) -> str:
                 c = contest.get(dp._normalizar(d))
@@ -2252,14 +2253,14 @@ def _pendencias() -> None:
                 + "".join(f"<td class='b'>{_fmt(r[t])}</td>" for t in tipos)
                 + f"<td class='b'>{dp.fmt_brl(r['valor'])}</td><td>{r['taxa']:.0f}%</td>"
                 + (f"<td><span class='ad-pill verde'>Sim</span></td>" if emails.get(d) else "<td><span class='ad-pill vermelho'>Sem e-mail</span></td>")
-                + f"<td>{_e(ult_email.get(dp._normalizar(d), '—'))}</td>" + _col_contest(d)
+                + f"<td>{_e(ult_email.get(dp._normalizar(d), '—'))}</td>" + (_col_contest(d) if ver_contest else "")
                 + "</tr>"
                 for d, r in por_base.iterrows())
             tot = por_base.sum(numeric_only=True)
             rod = ("<tr class='tot'><td>Total</td>" + f"<td>{_fmt(tot['enviado'])}</td><td>{_fmt(tot['recebido'])}</td>"
                    + f"<td>{_fmt(tot['transito'])}</td>"
                    + "".join(f"<td>{_fmt(tot[t])}</td>" for t in tipos) + f"<td>{dp.fmt_brl(tot['valor'])}</td><td></td><td></td>"
-                   + f"<td></td><td>{_fmt(len(contest))} contestação(ões)</td></tr>")
+                   + "<td></td>" + (f"<td>{_fmt(len(contest))} contestação(ões)</td>" if ver_contest else "") + "</tr>")
             _md("<div class='ad-grade'><table class='ad-t2'><thead><tr>" + "".join(f"<th>{_e(c)}</th>" for c in cab)
                 + f"</tr></thead><tbody>{corpo}{rod}</tbody></table></div>")
             st.download_button("Exportar Excel",
@@ -2795,7 +2796,7 @@ def _ajuda(user: dict) -> None:
         rot_cont = dp.rotulo_mes(comp_cont)
         _titulo_grande("Contestar valores", f"Explique o que não confere na pendência de {rot_cont}.")
         _md(f"<div class='pd-faixa amarelo'>Contestação da pendência de <b>{_e(rot_cont)}</b> da base "
-            f"<b>{_e(_minha_base())}</b>. O time de Materiais e os GDL recebem e retornam por e-mail. "
+            f"<b>{_e(_minha_base())}</b>. O time de Materiais recebe e retorna por e-mail. "
             "Se puder, anexe prints ou romaneios.</div>")
         with st.container(key="ad-box-aj"):
             contato.form_contato(key="contestar", nome=user.get("nome", ""), email=user.get("email", ""),
