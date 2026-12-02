@@ -58,7 +58,7 @@ PAGINAS = [p for _, itens in MENU for p, _ in itens]
 #    nem fecha cobrança; cadastra apenas usuários de operação.
 #  - Leve: só a própria base (filtro de operação fixo) e registra as devoluções dela.
 PAGINAS_PERFIL = {
-    "gdl": {"Envios", "Devoluções", "Pendências", "Acompanhamento", "Cobranças", "Bases e usuários", "Manual e ajuda"},
+    "gdl": {"Envios", "Devoluções", "Pendências", "Acompanhamento", "Cobranças", "Chamados", "Bases e usuários", "Manual e ajuda"},
     "operacao": {"Envios", "Devoluções", "Cobranças", "Manual e ajuda"},
     # Almox (perfil Recebimento): só confere devoluções no CD, com a mesma tela do admin.
     "recebimento": {"Recebimentos", "Manual e ajuda"},
@@ -105,6 +105,13 @@ def _menu() -> list:
     return [(sec, itens) for sec, itens in menu if itens]
 
 TIPOS = ["SACA", "GAYLORD", "PALLET"]
+
+
+def _valor_it(qtd, tipo, precos: dict) -> float:
+    """Quantidade × preço do insumo (0 quando o preço não está cadastrado)."""
+    return float(qtd or 0) * float(precos.get(str(tipo).upper(), 0) or 0)
+
+
 NOME = {"SACA": "Sacas", "GAYLORD": "Gaylords", "PALLET": "Pallets"}
 COR = {"SACA": "#006aff", "GAYLORD": "#00baff", "PALLET": "#9cc3ff"}
 STATUS = {
@@ -1539,6 +1546,14 @@ def _acompanhamento() -> None:
                     "data": dp.agora_sp().strftime("%Y-%m-%d %H:%M:%S"), "destino": "RESUMO GDL",
                     "situacao": escolha, "dias_sem_devolver": "", "pendente": int(resumo["pendente"].sum()),
                     "email": ", ".join(gdls), "enviado_por": u.get("nome", "")})
+                try:
+                    dados.registrar_emails([{
+                        "data": dp.agora_sp().strftime("%Y-%m-%d %H:%M:%S"), "tipo": "resumo_sem_devolucao_gdl",
+                        "destino": "TODAS", "competencia": mes, "para": ", ".join(gdls), "cc": emailer.EMAIL_COPIA_FIXA,
+                        "assunto": f"Leves sem devolução · {mes_rot}", "itens": int(resumo["pendente"].sum()),
+                        "valor": round(float(resumo["valor"].sum()), 2), "enviado_por": u.get("nome", "")}])
+                except Exception:  # noqa: BLE001
+                    pass
                 st.success(f"Resumo enviado para {len(gdls)} GDL ({len(linhas)} bases, {dp.fmt_brl(resumo['valor'].sum())}).")
             else:
                 st.error(msg)
@@ -1568,7 +1583,7 @@ def _fmt_horas(h: float) -> str:
 
 
 def _limpar_filtros_ch() -> None:
-    for k in ("ad-ch-busca", "ad-ch-periodo", "ad-ch-base", "ad-ch-sit"):
+    for k in ("ad-ch-busca", "ad-ch-periodo", "ad-ch-base", "ad-ch-sit", "ad-ch-tipo"):
         st.session_state.pop(k, None)
 
 
@@ -1580,9 +1595,12 @@ def _chamados() -> None:
         _md("<div class='dv-vazio'><b>Nenhum chamado registrado ainda.</b>"
             "<span>Os chamados abertos pelo portal aparecem aqui.</span></div>")
         return
-    for c in ("respondido_em", "respondido_por", "anexos"):
+    for c in ("respondido_em", "respondido_por", "anexos", "origem"):
         if c not in df.columns:
             df[c] = ""
+    # Contestação = chamado aberto pelo botão "Contestar valores" do e-mail de pendência.
+    df["contest"] = df["origem"].astype(str).str.startswith("Contestação")
+    df["contest_mes"] = df["origem"].astype(str).str.split("·", n=1).str[-1].str.strip().where(df["contest"], "")
     df["dt"] = pd.to_datetime(df["data"], errors="coerce")
     df["dt_resp"] = pd.to_datetime(df["respondido_em"], errors="coerce")
     df = df.dropna(subset=["dt"]).sort_values("dt", ascending=False)
@@ -1597,12 +1615,13 @@ def _chamados() -> None:
     opcoes = ["Todo o período", "Últimos 30 dias"] + [dp.rotulo_mes(m) for m in meses]
     bases = sorted([b for b in df["base"].unique() if b], key=str.lower)
     with st.container(key="ad-box-ch-filtros"):
-        f = st.columns([1.2, 1.4, 1.2, 1.8, 0.9], gap="small", vertical_alignment="bottom")
+        f = st.columns([1.1, 1.3, 1.1, 1.0, 1.6, 0.9], gap="small", vertical_alignment="bottom")
         periodo = f[0].selectbox("Período", opcoes, index=0, key="ad-ch-periodo")
         base_sel = f[1].multiselect("Base", bases, default=[], key="ad-ch-base", placeholder="Todas as bases")
         sit = f[2].selectbox("Situação", ["Todos", "Aguardando resposta", "Respondidos"], key="ad-ch-sit")
-        busca = f[3].text_input("Buscar", placeholder="Número, operação ou mensagem", key="ad-ch-busca")
-        with f[4]:
+        tipo_ch = f[3].selectbox("Tipo", ["Todos", "Contestações", "Dúvidas"], key="ad-ch-tipo")
+        busca = f[4].text_input("Buscar", placeholder="Número, operação ou mensagem", key="ad-ch-busca")
+        with f[5]:
             st.button("Limpar filtros", icon=":material/filter_alt_off:", key="ad-ch-limpar",
                       on_click=_limpar_filtros_ch, width="stretch")
     v = df
@@ -1613,6 +1632,10 @@ def _chamados() -> None:
         v = v[v["dt"].dt.strftime("%Y-%m") == m]
     if base_sel:
         v = v[v["base"].isin(base_sel)]
+    if tipo_ch == "Contestações":
+        v = v[v["contest"]]
+    elif tipo_ch == "Dúvidas":
+        v = v[~v["contest"]]
     if busca:
         b = dp._normalizar(busca)
         alvo = (v["numero"] + " " + v["base"] + " " + v["nome"] + " " + v["mensagem"]).map(dp._normalizar)
@@ -1632,7 +1655,7 @@ def _chamados() -> None:
     pico = v_cards.groupby("dia").size()
     pico_txt = f"pico: {int(pico.max())} em {pico.idxmax():%d/%m}" if len(pico) else ""
     cards = [
-        ("az", "Abertos", _fmt(n), pico_txt),
+        ("az", "Abertos", _fmt(n), (f"{_fmt(int(v_cards['contest'].sum()))} contestação(ões) · " if v_cards["contest"].any() else "") + pico_txt),
         ("vd", "Respondidos", _fmt(len(resp)), f"{100 * len(resp) / n:.0f}% do total".replace(".", ",") if n else ""),
         ("am" if aguard else "", "Aguardando resposta", _fmt(aguard), "sem resposta no e-mail"),
         ("", "Tempo médio de resposta", _fmt_horas(media) if media is not None else "—", "em horas úteis"),
@@ -1689,7 +1712,10 @@ def _chamados() -> None:
                 return (f"<tr><td class='n'>{_e(r['numero'])}</td><td class='d'>{r['dt']:%d/%m/%Y %H:%M}</td>"
                         f"<td>{'<span class=ad-mes>' + _e(r['base']) + '</span>' if r['base'] else '—'}</td>"
                         f"<td class='o' title='{_e(r['nome'])}'>{_e(r['nome'])}</td>"
-                        f"<td class='m' title='{_e(r['mensagem'])}'>{_e(r['mensagem'])}</td>"
+                        f"<td class='m' title='{_e(r['mensagem'])}'>"
+                        + (f"<span class='ch-sel nao' style='margin-right:6px'>Contestação · {_e(r['contest_mes'])}</span>"
+                           if r["contest"] else "")
+                        + f"{_e(r['mensagem'])}</td>"
                         f"<td class='c'>{anexo}</td><td class='c'>{resp_html}</td><td class='c d'>{tempo}</td></tr>")
             _md("<table class='ch-t'><colgroup><col style='width:100px'><col style='width:132px'><col style='width:74px'>"
                 "<col style='width:22%'><col><col style='width:82px'><col style='width:118px'><col style='width:92px'></colgroup>"
@@ -1715,11 +1741,12 @@ def _chamados() -> None:
                 st.rerun()
 
         exp = v.assign(**{"Aberto em": v["dt"].dt.strftime("%d/%m/%Y %H:%M"),
+                          "Tipo": ["Contestação · " + m if c else "Dúvida" for c, m in zip(v["contest"], v["contest_mes"])],
                           "Anexo": v["tem_anexo"].map({True: "Sim", False: "Não"}),
                           "Respondido": v["respondido"].map({True: "Sim", False: "Não"}),
                           "Respondido em": v["dt_resp"].dt.strftime("%d/%m/%Y %H:%M").fillna(""),
                           "Tempo de resposta (h úteis)": v["horas"].map(lambda h: round(h, 1) if h is not None and h == h else "")})[
-            ["numero", "Aberto em", "base", "nome", "email", "mensagem", "Anexo", "Respondido", "Respondido em",
+            ["numero", "Aberto em", "Tipo", "base", "nome", "email", "mensagem", "Anexo", "Respondido", "Respondido em",
              "Tempo de resposta (h úteis)"]].rename(
             columns={"numero": "Chamado", "base": "Base", "nome": "Operação", "email": "E-mail", "mensagem": "Mensagem"})
         por_dia = (v_cards.groupby("dia").agg(Abertos=("numero", "count"), Respondidos=("respondido", "sum"))
@@ -1847,6 +1874,36 @@ def _conciliacao_cobrancas() -> None:
                            file_name="cobrancas.xlsx",
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                            icon=":material/download:", key="ad-cb-xlsx")
+
+
+def _acompanhamento_cobranca(mes: str) -> tuple[dict, dict]:
+    """Por base (sigla normalizada) na competência `mes`:
+    - último e-mail de pendência enviado ("02/12 10:48");
+    - contestação mais recente aberta pelo botão do e-mail (número, respondida, mensagem).
+    """
+    ult, cont = {}, {}
+    try:
+        em = pd.DataFrame(dados.ler_emails())
+        if not em.empty:
+            em = em[(em["tipo"] == "pendencia") & (em["competencia"] == mes)].copy()
+            em["dt"] = pd.to_datetime(em["data"], errors="coerce")
+            for d, g in em.dropna(subset=["dt"]).groupby(em["destino"].map(dp._normalizar)):
+                ult[d] = f"{g['dt'].max():%d/%m %H:%M}"
+    except Exception:  # noqa: BLE001 — sem a aba ainda, a tela segue sem a coluna preenchida
+        pass
+    try:
+        ch = pd.DataFrame(dados.ler_chamados())
+        if not ch.empty and "origem" in ch.columns:
+            rot = dp.rotulo_mes(mes)
+            ch = ch[ch["origem"].astype(str).str.startswith("Contestação") & ch["origem"].astype(str).str.contains(rot, regex=False)].copy()
+            ch["dt"] = pd.to_datetime(ch["data"], errors="coerce")
+            for d, g in ch.sort_values("dt").groupby(ch["base"].map(dp._normalizar)):
+                r = g.iloc[-1]
+                cont[d] = {"numero": r["numero"], "mensagem": str(r.get("mensagem", ""))[:300],
+                           "respondido": bool(str(r.get("respondido_em", "") or "").strip())}
+    except Exception:  # noqa: BLE001
+        pass
+    return ult, cont
 
 
 def _limpar_filtros_pend() -> None:
@@ -2139,6 +2196,7 @@ def _pendencias() -> None:
     por_base = por_base[por_base["pendente"] > 0]  # só bases com pendência
     por_base = por_base.sort_values(["valor", "pendente"], ascending=False)
     emails = {d: dp.emails_por_destino(d) for d in por_base.index}
+    ult_email, contest = _acompanhamento_cobranca(mes)
 
     st.write("")
     g1, g2 = st.columns([1.15, 1], gap="medium") if minha is None else (st.empty(), st.container())
@@ -2178,19 +2236,30 @@ def _pendencias() -> None:
         if por_base.empty:
             _md("<div class='ad-vazio'>Nenhuma base com pendência nos filtros escolhidos.</div>")
         else:
-            cab = ["Base", "Enviado", "Recebido", "Em trânsito"] + [f"{NOME[t]} pend." for t in tipos] + ["Valor pendente", "% devolvido", "E-mail"]
+            cab = (["Base", "Enviado", "Recebido", "Em trânsito"] + [f"{NOME[t]} pend." for t in tipos]
+                   + ["Valor pendente", "% devolvido", "E-mail", "Último e-mail", "Contestação"])
+
+            def _col_contest(d) -> str:
+                c = contest.get(dp._normalizar(d))
+                if not c:
+                    return "<td>—</td>"
+                cls = "verde" if c["respondido"] else "amarelo"
+                return (f"<td><span class='ad-pill {cls}' title='{_e(c['mensagem'])}'>{_e(c['numero'])}"
+                        f"{' · respondida' if c['respondido'] else ' · aberta'}</span></td>")
             corpo = "".join(
                 f"<tr><td>{_e(d)}</td><td>{_fmt(r['enviado'])}</td><td>{_fmt(r['recebido'])}</td>"
                 f"<td>{_fmt(r['transito'])}</td>"
                 + "".join(f"<td class='b'>{_fmt(r[t])}</td>" for t in tipos)
                 + f"<td class='b'>{dp.fmt_brl(r['valor'])}</td><td>{r['taxa']:.0f}%</td>"
                 + (f"<td><span class='ad-pill verde'>Sim</span></td>" if emails.get(d) else "<td><span class='ad-pill vermelho'>Sem e-mail</span></td>")
+                + f"<td>{_e(ult_email.get(dp._normalizar(d), '—'))}</td>" + _col_contest(d)
                 + "</tr>"
                 for d, r in por_base.iterrows())
             tot = por_base.sum(numeric_only=True)
             rod = ("<tr class='tot'><td>Total</td>" + f"<td>{_fmt(tot['enviado'])}</td><td>{_fmt(tot['recebido'])}</td>"
                    + f"<td>{_fmt(tot['transito'])}</td>"
-                   + "".join(f"<td>{_fmt(tot[t])}</td>" for t in tipos) + f"<td>{dp.fmt_brl(tot['valor'])}</td><td></td><td></td></tr>")
+                   + "".join(f"<td>{_fmt(tot[t])}</td>" for t in tipos) + f"<td>{dp.fmt_brl(tot['valor'])}</td><td></td><td></td>"
+                   + f"<td></td><td>{_fmt(len(contest))} contestação(ões)</td></tr>")
             _md("<div class='ad-grade'><table class='ad-t2'><thead><tr>" + "".join(f"<th>{_e(c)}</th>" for c in cab)
                 + f"</tr></thead><tbody>{corpo}{rod}</tbody></table></div>")
             st.download_button("Exportar Excel",
@@ -2230,8 +2299,9 @@ def _pendencias() -> None:
                                 key="ad-pd-mail-alvo")
             if c2.button("Enviar e-mail", icon=":material/send:", type="primary", key="ad-pd-mail-btn", width="stretch"):
                 envio = [ops_mail[alvo]] if alvo in ops_mail else com_email
-                ok_n, falhas = 0, []
+                ok_n, falhas, enviados = 0, [], []
                 nomes_op = _nomes_operacao()
+                quem_env = (st.session_state.get("usuario") or {}).get("nome", "")
                 with st.spinner("Enviando e-mails..."):
                     for g in envio:
                         nome_op = nomes_op.get(dp._normalizar(g["destino"]), "")
@@ -2239,11 +2309,22 @@ def _pendencias() -> None:
                             g["emails"][0], f"{nome_op} ({g['destino']})" if nome_op else g["destino"],
                             g["itens"], g["total"], precos=pr,
                             competencia_label=comp_rot, destinatarios_adicionais=g["emails"][1:],
-                            prazo=f"{prazo:%d/%m/%Y}")
+                            prazo=f"{prazo:%d/%m/%Y}", competencia=mes)
                         if ok:
                             ok_n += 1
+                            valor_g = sum(_valor_it(i["pendente"], i["tipo"], pr) for i in g["itens"])
+                            enviados.append({
+                                "data": dp.agora_sp().strftime("%Y-%m-%d %H:%M:%S"), "tipo": "pendencia",
+                                "destino": g["destino"], "competencia": mes, "para": ", ".join(g["emails"]),
+                                "cc": ", ".join([emailer.EMAIL_COPIA_FIXA] + emailer.COPIAS_PENDENCIA),
+                                "assunto": f"Pendência de devolução · {g['destino']} · {comp_rot}",
+                                "itens": int(g["total"]), "valor": round(valor_g, 2), "enviado_por": quem_env})
                         else:
                             falhas.append(f"{g['destino']}: {msg}")
+                try:  # o histórico não pode impedir o envio: se falhar, só avisa
+                    dados.registrar_emails(enviados)
+                except Exception as e:  # noqa: BLE001
+                    st.warning(f"E-mails enviados, mas não foi possível registrar no histórico: {e}")
                 if ok_n:
                     st.success(f"{ok_n} e-mail(s) de pendência de {comp_rot} enviado(s).")
                 for fa in falhas:
@@ -2283,6 +2364,15 @@ def _pendencias() -> None:
                         "data": dp.agora_sp().strftime("%Y-%m-%d %H:%M:%S"), "destino": "RESUMO PENDÊNCIAS GDL",
                         "situacao": comp_rot, "dias_sem_devolver": "", "pendente": int(por_base["pendente"].sum()),
                         "email": ", ".join(gdls), "enviado_por": u.get("nome", "")})
+                    try:
+                        dados.registrar_emails([{
+                            "data": dp.agora_sp().strftime("%Y-%m-%d %H:%M:%S"), "tipo": "resumo_pendencias_gdl",
+                            "destino": "TODAS", "competencia": mes, "para": ", ".join(gdls),
+                            "cc": ", ".join([emailer.EMAIL_COPIA_FIXA] + emailer.COPIAS_PENDENCIA),
+                            "assunto": f"Leves com saldo pendente · {comp_rot}", "itens": int(por_base["pendente"].sum()),
+                            "valor": round(float(por_base["valor"].sum()), 2), "enviado_por": u.get("nome", "")}])
+                    except Exception:  # noqa: BLE001
+                        pass
                     st.success(f"Resumo enviado para {len(gdls)} GDL ({len(linhas_gdl)} bases, "
                                f"{dp.fmt_brl(por_base['valor'].sum())}).")
                 else:
@@ -2700,6 +2790,21 @@ def _meus_chamados(user: dict) -> None:
 
 
 def _ajuda(user: dict) -> None:
+    comp_cont = st.session_state.get("_contestar")
+    if comp_cont and _minha_base() is not None:
+        rot_cont = dp.rotulo_mes(comp_cont)
+        _titulo_grande("Contestar valores", f"Explique o que não confere na pendência de {rot_cont}.")
+        _md(f"<div class='pd-faixa amarelo'>Contestação da pendência de <b>{_e(rot_cont)}</b> da base "
+            f"<b>{_e(_minha_base())}</b>. O time de Materiais e os GDL recebem e retornam por e-mail. "
+            "Se puder, anexe prints ou romaneios.</div>")
+        with st.container(key="ad-box-aj"):
+            contato.form_contato(key="contestar", nome=user.get("nome", ""), email=user.get("email", ""),
+                                 contestacao=rot_cont)
+        if st.button("Voltar para Manual e ajuda", icon=":material/arrow_back:", key="ad-cont-voltar"):
+            st.session_state.pop("_contestar", None)
+            st.rerun()
+        _meus_chamados(user)
+        return
     _titulo_grande("Manual e ajuda", "Abra um chamado com o suporte ou consulte o manual do portal.")
     c1, c2 = st.columns([1.7, 1], gap="medium")
     with c1, st.container(key="ad-box-aj"):
@@ -2737,6 +2842,15 @@ def render(user: dict, logout) -> None:
         st.session_state["_ad_scan_visto"] = scan_id
         st.session_state[CHAVE] = "Recebimentos"
         st.session_state[CHAVE_SUB] = "Receber no CD"
+    contestar = st.query_params.get("contestar")
+    if contestar:
+        if _perfil() == "operacao" and len(str(contestar)) == 7:
+            st.session_state["_contestar"] = str(contestar)
+            st.session_state[CHAVE] = "Manual e ajuda"
+        try:
+            del st.query_params["contestar"]
+        except KeyError:
+            pass
     ordem = [n for _, itens in _menu() for n, _ in itens]
     pagina = st.session_state.get(CHAVE) or ordem[0]
     if pagina not in ordem:  # também barra página de outro perfil guardada na sessão

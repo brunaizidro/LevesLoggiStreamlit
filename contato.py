@@ -57,11 +57,15 @@ def descobrir_base(nome: str, email: str) -> str:
     return ""
 
 
-def form_contato(key: str, nome: str = "", email: str = "", horizontal: bool = False):
+def form_contato(key: str, nome: str = "", email: str = "", horizontal: bool = False,
+                 contestacao: str = ""):
     """Renderiza o formulário de dúvidas. `key` deve ser único por local de uso.
 
     `horizontal=True`: duas colunas (dados e mensagem | anexo e envio), mais baixo —
     usado na janela de suporte da tela de login.
+    `contestacao`: rótulo do mês (ex.: "Novembro/2026") quando a base veio pelo
+    botão "Contestar valores" do e-mail de pendência; o chamado é gravado como
+    contestação daquele mês e vai também para os GDL.
     """
     if not emailer.email_suporte() or not emailer.smtp_configurado():
         st.caption("Canal de dúvidas indisponível no momento.")
@@ -89,15 +93,21 @@ def form_contato(key: str, nome: str = "", email: str = "", horizontal: bool = F
                                         placeholder="Ex.: Leve - PR Cascavel 2 ou a sigla da base")
             email_in = c2.text_input("Seu e-mail", value=email, key=f"ct_mail_{key}",
                                      placeholder="para retornarmos")
-            msg_in = st.text_area("Sua dúvida", key=f"ct_msg_{key}",
-                                  placeholder="Descreva sua dúvida...", height=120 if horizontal else None)
+            if contestacao:
+                msg_in = st.text_area(f"O que não confere em {contestacao}?", key=f"ct_msg_{key}", height=140,
+                                      placeholder="Ex.: recebemos 40 sacas e não 60; já devolvemos 10 gaylords em "
+                                                  "28/11 (romaneio DEV-...).")
+            else:
+                msg_in = st.text_area("Sua dúvida", key=f"ct_msg_{key}",
+                                      placeholder="Descreva sua dúvida...", height=120 if horizontal else None)
         with dir_:
             arquivos = st.file_uploader(
                 "Anexar imagens (opcional)", type=TIPOS_IMAGEM, accept_multiple_files=True,
                 key=f"ct_anexo_{key}", help=f"Prints da tela ajudam a resolver mais rápido. Até {MAX_ANEXOS} imagens de {MAX_MB} MB.")
             if not horizontal:
                 st.caption(f"⏱ {SLA_TEXTO}")
-            enviar = st.form_submit_button("Enviar dúvida", type="primary", width="stretch")
+            enviar = st.form_submit_button("Enviar contestação" if contestacao else "Enviar dúvida",
+                                           type="primary", width="stretch")
 
     if enviar:
         restante = COOLDOWN_SEG - (time.time() - st.session_state.get(ts_key, 0))
@@ -117,10 +127,22 @@ def form_contato(key: str, nome: str = "", email: str = "", horizontal: bool = F
         origem = "tela de login" if not u else {"admin": "Portal (administrador)", "gdl": "Portal (GDL)",
                                                  "recebimento": "Portal (recebimento)"}.get(
                                                      str(u.get("perfil", "")).lower(), "Portal (base)")
+        copias = None
+        if contestacao:
+            origem = f"Contestação · {contestacao}"
+            # Os GDL acompanham as contestações e entram em contato com a base.
+            import data_extraction
+            copias = [str(x.get("email", "")).strip() for x in data_extraction.ler_usuarios()
+                      if str(x.get("perfil", "")).lower() == "gdl" and x.get("ativo") and str(x.get("email", "")).strip()]
         ok, resp = emailer.enviar_duvida(nome_in, email_in, msg_in, anexos=anexos or None,
-                                         base=base, origem=origem)
+                                         base=base, origem=origem, copias=copias)
         if ok:
             st.session_state[ts_key] = time.time()
-            st.success(f"Chamado {resp} aberto. {SLA_TEXTO} Retornaremos por e-mail.")
+            if contestacao:
+                st.session_state.pop("_contestar", None)
+                st.success(f"Contestação {resp} registrada. O time de Materiais e os GDL vão analisar e "
+                           f"retornar por e-mail. {SLA_TEXTO}")
+            else:
+                st.success(f"Chamado {resp} aberto. {SLA_TEXTO} Retornaremos por e-mail.")
         else:
             st.error(resp)

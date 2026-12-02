@@ -30,7 +30,10 @@ ABA_COBRANCAS = "Cobrancas"
 ABA_CONFIG = "Config"
 ABA_CHAMADOS = "Chamados"
 ABA_ALERTAS = "Alertas"
+ABA_EMAILS = "Emails"
 CAB_ALERTAS = ["data", "destino", "situacao", "dias_sem_devolver", "pendente", "email", "enviado_por"]
+# Histórico dos e-mails de pendência/resumo enviados pelo portal (um por envio).
+CAB_EMAILS = ["data", "tipo", "destino", "competencia", "para", "cc", "assunto", "itens", "valor", "enviado_por"]
 
 CAB_ENVIOS = ["DATA", "tipo", "destino", "total"]
 CAB_USUARIOS = [
@@ -77,7 +80,7 @@ _DEVOLUCAO_ID_LOCK = threading.Lock()
 # aba é limpo; as camadas de processamento usam esse número como chave de
 # cache, então um DataFrame já processado é descartado assim que a aba muda.
 _VERSOES = {"envios": 0, "usuarios": 0, "devolucoes": 0, "itens": 0, "cobrancas": 0, "config": 0, "chamados": 0,
-            "alertas": 0}
+            "alertas": 0, "emails": 0}
 # A aba Envios é colada à mão e tem ~100 mil linhas: relê-la custa alguns
 # segundos. Fica 30 min em cache (com 6 h, envios colados durante o dia
 # demoravam a aparecer e o portal divergia dos e-mails). Para ver na hora,
@@ -561,6 +564,28 @@ def registrar_alerta(alerta: dict) -> None:
     limpar_cache("alertas")
 
 
+@st.cache_data(ttl=TTL_ABAS, show_spinner=False)
+def ler_emails() -> list[dict]:
+    """E-mails de pendência/resumo enviados pelo portal (aba Emails)."""
+    valores = _aba(ABA_EMAILS, CAB_EMAILS).get_all_values()
+    linhas = []
+    for i, row in enumerate(valores):
+        if i == 0 or not any(row):
+            continue
+        row = (row + [""] * len(CAB_EMAILS))[: len(CAB_EMAILS)]
+        linhas.append(dict(zip(CAB_EMAILS, [str(c).strip() for c in row])))
+    return linhas
+
+
+def registrar_emails(registros: list[dict]) -> None:
+    """Grava os e-mails enviados (um por linha) numa única chamada à API."""
+    if not registros:
+        return
+    ws = _aba(ABA_EMAILS, CAB_EMAILS)
+    ws.append_rows([[r.get(c, "") for c in CAB_EMAILS] for r in registros], value_input_option="RAW")
+    limpar_cache("emails")
+
+
 def marcar_chamado_respondido(numero: str, quando: str, quem: str) -> bool:
     """Grava respondido_em / respondido_por de um chamado (marcação manual no portal).
 
@@ -647,7 +672,7 @@ def set_config(novos: dict):
 
 def limpar_cache(*abas: str):
     """Limpa caches de leitura; sem argumentos limpa todos."""
-    alvos = set(abas) or {"envios", "usuarios", "devolucoes", "itens", "cobrancas", "config", "chamados", "alertas"}
+    alvos = set(abas) or {"envios", "usuarios", "devolucoes", "itens", "cobrancas", "config", "chamados", "alertas", "emails"}
     funcoes = {
         "envios": ler_envios_colunas,
         "usuarios": ler_usuarios,
@@ -657,9 +682,10 @@ def limpar_cache(*abas: str):
         "config": get_config,
         "chamados": ler_chamados,
         "alertas": ler_alertas,
+        "emails": ler_emails,
     }
     # As abas pequenas vêm do mesmo lote: limpar qualquer uma relê o lote.
-    if alvos - {"envios", "chamados", "alertas"}:
+    if alvos - {"envios", "chamados", "alertas", "emails"}:
         _ler_lote.clear()
     if not abas:
         # "Atualizar dados": também reabre as abas (caso tenham sido recriadas).
