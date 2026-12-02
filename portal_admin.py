@@ -26,6 +26,7 @@ import streamlit as st
 import contato
 import data_extraction as dados
 import data_processing as dp
+import emailer
 import manual
 import romaneio
 
@@ -781,6 +782,19 @@ def _receber(scan_id, scan_token) -> None:
             + "</div>")
         if dev.get("local_devolucao"):
             st.caption(f"Local de devolução: {dev.get('local_devolucao')}")
+        # Fotos que o Leve anexou ao registrar (vão por e-mail para o materiais@).
+        try:
+            em_f = pd.DataFrame(dados.ler_emails())
+            if not em_f.empty:
+                em_f = em_f[(em_f["tipo"] == "fotos_devolucao") & em_f["assunto"].astype(str).str.endswith(str(dev["id"]))]
+            if not em_f.empty:
+                r_f = em_f.iloc[-1]
+                dt_f = pd.to_datetime(r_f["data"], errors="coerce")
+                _md(f"<div class='pd-faixa azul'>📷 <b>{_e(r_f['itens'])} foto(s)</b> enviada(s) por e-mail"
+                    + (f" em {dt_f:%d/%m às %H:%M}" if pd.notna(dt_f) else "")
+                    + f" para o materiais@. No Gmail, busque por <b>{_e(dev['id'])}</b>.</div>")
+        except Exception:  # noqa: BLE001
+            pass
 
     # ---- Já recebida: só consulta ----
     if not aguardando:
@@ -863,6 +877,54 @@ def _confirmacao_devolucao(criada: dict) -> None:
         c_ok2.download_button("Baixar romaneio", criada["pdf"], file_name=f"{criada['id']}.pdf",
                               mime="application/pdf", icon=":material/description:",
                               key=f"ad-dev-okrom-{criada['id']}", width="stretch")
+        if criada.get("fotos"):
+            ok_f, txt_f = criada["fotos"]
+            (st.caption if ok_f else st.warning)(txt_f)
+
+
+MAX_FOTOS_DEV = 3
+
+
+def _reduzir_foto(conteudo: bytes) -> bytes:
+    """Foto em JPEG de até 1600 px no maior lado (≈200–400 KB), girada conforme o celular."""
+    import io as _io
+
+    from PIL import Image, ImageOps
+
+    img = ImageOps.exif_transpose(Image.open(_io.BytesIO(conteudo)))
+    img = img.convert("RGB")
+    img.thumbnail((1600, 1600))
+    out = _io.BytesIO()
+    img.save(out, format="JPEG", quality=75, optimize=True)
+    return out.getvalue()
+
+
+def _enviar_fotos_devolucao(dev: dict, itens: list[dict], fotos, rotulo_mes: str, user: dict) -> tuple[bool, str]:
+    """Manda as fotos para o time de Materiais e registra no histórico de e-mails.
+
+    Nunca impede a devolução: em caso de erro, só devolve a mensagem de aviso.
+    """
+    try:
+        anexos = []
+        for n, f in enumerate(fotos, start=1):
+            try:
+                anexos.append((f"{dev['id']}_{n}.jpg", _reduzir_foto(f.getvalue()), "image/jpeg"))
+            except Exception:  # noqa: BLE001 — formato que o leitor não abre: vai como veio
+                anexos.append((f"{dev['id']}_{n}_{f.name}", f.getvalue(), f.type or "application/octet-stream"))
+        ok, msg = emailer.enviar_fotos_devolucao(dev, itens, anexos, rotulo_mes, reply_to=user.get("email") or None)
+        if not ok:
+            return False, f"Devolução registrada, mas as fotos não foram enviadas: {msg}"
+        try:
+            dados.registrar_emails([{
+                "data": dp.agora_sp().strftime("%Y-%m-%d %H:%M:%S"), "tipo": "fotos_devolucao",
+                "destino": dev.get("destino", ""), "competencia": dev.get("competencia", ""),
+                "para": emailer.EMAIL_COPIA_FIXA, "cc": "", "assunto": f"Fotos de devolução · {dev['id']}",
+                "itens": len(anexos), "valor": "", "enviado_por": user.get("nome", "")}])
+        except Exception:  # noqa: BLE001
+            pass
+        return True, f"📷 {len(anexos)} foto(s) enviada(s) ao time de Materiais."
+    except Exception as e:  # noqa: BLE001
+        return False, f"Devolução registrada, mas as fotos não foram enviadas: {e}"
 
 
 def _devolucao_base() -> None:
@@ -1004,6 +1066,11 @@ def _devolucao_base() -> None:
                 placa = c1.text_input("Placa do veículo", placeholder="ABC1D23", key=f"ad-dev-placa-{destino}")
                 obs = c2.text_input("Observação (opcional)", placeholder="Alguma particularidade desta devolução",
                                     key=f"ad-dev-obs-{destino}")
+                fotos_up = st.file_uploader(
+                    f"Fotos da devolução (opcional, até {MAX_FOTOS_DEV})", type=["jpg", "jpeg", "png", "webp"],
+                    accept_multiple_files=True, key=f"ad-dev-fotos-{destino}-{mes}",
+                    help="Fotos dos insumos que estão sendo devolvidos. Vão por e-mail para o time de Materiais "
+                         "junto com o número da devolução.")
                 enviar = st.form_submit_button("Registrar devolução e gerar romaneio", icon=":material/assignment_return:",
                                                type="primary")
             if criada:
@@ -1017,8 +1084,13 @@ def _devolucao_base() -> None:
                 chave_conf = f"_ad_dev_conf_gp_{destino}_{mes}"
                 assinatura = (g_q, p_q, tuple(sorted((i["tipo"], i["qtd_declarada"]) for i in itens)))
                 precisa_confirmar = g_q != p_q and st.session_state.get(chave_conf) != assinatura
+                fotos_up = list(fotos_up or [])
                 if not itens:
                     st.error("Informe a quantidade de pelo menos um insumo.")
+                elif len(fotos_up) > MAX_FOTOS_DEV:
+                    st.error(f"Envie no máximo {MAX_FOTOS_DEV} fotos.")
+                elif any(f.size > 15 * 1024 * 1024 for f in fotos_up):
+                    st.error("Cada foto pode ter no máximo 15 MB.")
                 elif not placa_norm:
                     st.error("Informe a placa do veículo.")
                 elif precisa_confirmar:
@@ -1039,8 +1111,9 @@ def _devolucao_base() -> None:
                         "placa": placa_norm, "competencia": mes,
                     }
                     dados.criar_devolucao(dev_reg, itens)  # pode trocar o id em caso de concorrência
+                    fotos_msg = _enviar_fotos_devolucao(dev_reg, itens, fotos_up, rot, user) if fotos_up else None
                     st.session_state["_ad_dev_criada"] = {
-                        "id": dev_reg["id"], "destino": destino,
+                        "id": dev_reg["id"], "destino": destino, "fotos": fotos_msg,
                         "pdf": romaneio.gerar_romaneio_pdf(dev_reg, itens, dp.base_url())}
                     st.rerun()
 
