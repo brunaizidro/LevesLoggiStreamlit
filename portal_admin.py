@@ -122,14 +122,30 @@ _CSS = """
 /* Esconde o aviso "Press Enter to submit form / to apply" dos campos */
 [data-testid="InputInstructions"]{display:none!important}
 /* Devoluções: pergunta do mês em destaque (admin e Leve) */
-.st-key-ad-box-dev-mes,.st-key-lv-box-mes{background:#eaf3ff;border:2px solid #6da8ff;border-radius:16px;
-  padding:14px 18px 16px!important;margin:12px 0 4px;box-shadow:0 4px 12px rgba(0,106,255,.08)}
-.dev-mes-tit{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700;color:#0b3d91;margin:0 0 8px}
-.dev-mes-tit .material-symbols-rounded{font-size:26px;color:#006aff}
-.dev-mes-dica{font-size:13px;font-weight:600;color:#7a4f00;margin-top:6px}
-.st-key-ad-box-dev-mes [data-testid="stButtonGroup"] button,
-.st-key-lv-box-mes [data-testid="stButtonGroup"] button{font-size:15px!important;font-weight:700!important;
-  padding:9px 22px!important;min-height:44px!important}
+.st-key-ad-box-dev-mes{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;margin:2px 0 0}
+.dev-mes-tit{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700;color:#14213d;margin:0 0 10px}
+.dev-mes-tit .material-symbols-rounded{font-size:22px;color:#fff;background:#006aff;border-radius:10px;padding:6px}
+.dev-mes-dica{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#8a5a00;margin-top:4px}
+.dev-mes-dica .material-symbols-rounded{font-size:18px}
+/* cartões de mês */
+.st-key-ad-box-dev-mes [data-testid="stButton"] button{min-height:70px!important;border-radius:14px!important;
+  justify-content:flex-start!important;text-align:left!important;padding:12px 18px!important;
+  border:1.5px solid #d6e4fb!important;background:#ffffff!important;color:#14213d!important;
+  box-shadow:0 2px 6px rgba(20,33,61,.05)!important;transition:all .15s ease}
+.st-key-ad-box-dev-mes [data-testid="stButton"] button:hover{border-color:#006aff!important;background:#f3f8ff!important}
+.st-key-ad-box-dev-mes [data-testid="stButton"] button > div,
+.st-key-ad-box-dev-mes [data-testid="stButton"] button [data-testid="stMarkdownContainer"]{width:100%!important;
+  text-align:left!important;justify-content:flex-start!important}
+.st-key-ad-box-dev-mes [data-testid="stButton"] button p span{color:#c2410c!important;font-weight:700!important}
+.st-key-ad-box-dev-mes [data-testid="stButton"] button[kind="primary"] p span{color:#ffe4b5!important}
+.st-key-ad-box-dev-mes [data-testid="stButton"] button p{margin:0!important;font-size:12.5px!important;
+  font-weight:600!important;color:#66728a!important;line-height:1.45!important;text-align:left!important}
+.st-key-ad-box-dev-mes [data-testid="stButton"] button p strong{display:inline-block;font-size:17px!important;
+  font-weight:800!important;color:#14213d!important;margin-bottom:2px}
+.st-key-ad-box-dev-mes [data-testid="stButton"] button[kind="primary"]{background:#006aff!important;
+  border-color:#006aff!important;box-shadow:0 6px 16px rgba(0,106,255,.25)!important}
+.st-key-ad-box-dev-mes [data-testid="stButton"] button[kind="primary"] p,
+.st-key-ad-box-dev-mes [data-testid="stButton"] button[kind="primary"] p strong{color:#ffffff!important}
 [data-testid="stApp"] [data-testid="stIconMaterial"]{font-family:"Material Symbols Rounded"!important;font-weight:400!important}
 [data-testid="stApp"],[data-testid="stMain"],[data-testid="stAppViewContainer"]{background:#ffffff!important;color:var(--texto)}
 [data-testid="stHeader"],[data-testid="stToolbar"],[data-testid="stSidebarCollapsedControl"],[data-testid="collapsedControl"],
@@ -857,16 +873,36 @@ def _devolucao_base() -> None:
             eleg = dp.competencias_elegiveis(destino)
             if eleg:
                 rots = {dp.rotulo_mes(m): m for m in eleg}
-                # Pergunta do mês em destaque, num bloco próprio abaixo da operação
-                # (ao lado do campo ela passava despercebida).
+                # Pergunta do mês em destaque, abaixo da operação, com um cartão
+                # clicável por mês (nome + prazo; o mês que está acabando avisa).
+                sel_key = f"ad-dev-mes-{destino}"
+                if len(rots) == 1:
+                    st.session_state[sel_key] = list(rots)[0]
+                elif st.session_state.get(sel_key) not in rots:
+                    st.session_state[sel_key] = None
                 with st.container(key="ad-box-dev-mes"):
                     _md("<div class='dev-mes-tit'><span class='material-symbols-rounded'>calendar_month</span>"
                         "Devolução referente ao saldo de qual mês?</div>")
-                    escolha = st.segmented_control("Mês da devolução", list(rots),
-                                                   default=list(rots)[0] if len(rots) == 1 else None,
-                                                   key=f"ad-dev-mes-{destino}", label_visibility="collapsed")
+                    mes_atual = dp.agora_sp().to_period("M").strftime("%Y-%m")
+                    cols = st.columns([1] * len(rots) + [max(0.2, 3 - len(rots))], gap="small")
+                    for col, (rot_m, m) in zip(cols, rots.items()):
+                        prazo_m = dp.prazo_devolucao(m)
+                        ini_m = dp.agora_sp().normalize() + pd.Timedelta(days=1)
+                        dias_m = (int(sum(1 for d in pd.date_range(ini_m, prazo_m.normalize()) if d.weekday() < 5))
+                                  if prazo_m.normalize() >= ini_m else 0)
+                        if m == mes_atual:
+                            sub = f"Mês atual · prazo {prazo_m:%d/%m}"
+                        else:
+                            sub = (f":orange[Termina {prazo_m:%d/%m} · "
+                                   + ("último dia útil" if dias_m == 0 else
+                                      "falta 1 dia útil" if dias_m == 1 else f"faltam {dias_m} dias úteis") + "]")
+                        col.button(f"**{rot_m}**  \n{sub}", key=f"{sel_key}-btn-{m}", width="stretch",
+                                   type="primary" if st.session_state.get(sel_key) == rot_m else "secondary",
+                                   on_click=lambda k=sel_key, v=rot_m: st.session_state.__setitem__(k, v))
+                    escolha = st.session_state.get(sel_key)
                     if not escolha:
-                        _md("<div class='dev-mes-dica'>Escolha o mês para ver o saldo e registrar a devolução.</div>")
+                        _md("<div class='dev-mes-dica'><span class='material-symbols-rounded'>touch_app</span>"
+                            "Escolha o mês para ver o saldo e registrar a devolução.</div>")
                 if escolha:
                     mes, rot = rots[escolha], escolha
             else:
