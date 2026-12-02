@@ -123,13 +123,12 @@ _CSS = """
 [data-testid="InputInstructions"]{display:none!important}
 /* Devoluções: pergunta do mês em destaque (admin e Leve) */
 .st-key-ad-box-dev-mes{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;margin:2px 0 0}
-.dev-mes-tit{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700;color:#14213d;margin:0 0 10px}
-.dev-mes-tit .material-symbols-rounded{font-size:22px;color:#fff;background:#006aff;border-radius:10px;padding:6px}
+.dev-mes-tit{font-size:14px;font-weight:700;color:#14213d;margin:0 0 8px}
 .dev-mes-dica{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#8a5a00;margin-top:4px}
 .dev-mes-dica .material-symbols-rounded{font-size:18px}
 /* cartões de mês */
-.st-key-ad-box-dev-mes [data-testid="stButton"] button{min-height:70px!important;border-radius:14px!important;
-  justify-content:flex-start!important;text-align:left!important;padding:12px 18px!important;
+.st-key-ad-box-dev-mes [data-testid="stButton"] button{min-height:50px!important;border-radius:10px!important;
+  justify-content:flex-start!important;text-align:left!important;padding:6px 14px!important;
   border:1.5px solid #d6e4fb!important;background:#ffffff!important;color:#14213d!important;
   box-shadow:0 2px 6px rgba(20,33,61,.05)!important;transition:all .15s ease}
 .st-key-ad-box-dev-mes [data-testid="stButton"] button:hover{border-color:#006aff!important;background:#f3f8ff!important}
@@ -138,12 +137,12 @@ _CSS = """
   text-align:left!important;justify-content:flex-start!important}
 .st-key-ad-box-dev-mes [data-testid="stButton"] button p span{color:#c2410c!important;font-weight:700!important}
 .st-key-ad-box-dev-mes [data-testid="stButton"] button[kind="primary"] p span{color:#ffe4b5!important}
-.st-key-ad-box-dev-mes [data-testid="stButton"] button p{margin:0!important;font-size:12.5px!important;
-  font-weight:600!important;color:#66728a!important;line-height:1.45!important;text-align:left!important}
-.st-key-ad-box-dev-mes [data-testid="stButton"] button p strong{display:inline-block;font-size:17px!important;
-  font-weight:800!important;color:#14213d!important;margin-bottom:2px}
+.st-key-ad-box-dev-mes [data-testid="stButton"] button p{margin:0!important;font-size:11px!important;
+  font-weight:600!important;color:#66728a!important;line-height:1.35!important;text-align:left!important}
+.st-key-ad-box-dev-mes [data-testid="stButton"] button p strong{display:inline-block;font-size:14px!important;
+  font-weight:700!important;color:#14213d!important;margin-bottom:1px}
 .st-key-ad-box-dev-mes [data-testid="stButton"] button[kind="primary"]{background:#006aff!important;
-  border-color:#006aff!important;box-shadow:0 6px 16px rgba(0,106,255,.25)!important}
+  border-color:#006aff!important;box-shadow:0 3px 10px rgba(0,106,255,.2)!important}
 .st-key-ad-box-dev-mes [data-testid="stButton"] button[kind="primary"] p,
 .st-key-ad-box-dev-mes [data-testid="stButton"] button[kind="primary"] p strong{color:#ffffff!important}
 [data-testid="stApp"] [data-testid="stIconMaterial"]{font-family:"Material Symbols Rounded"!important;font-weight:400!important}
@@ -881,21 +880,20 @@ def _devolucao_base() -> None:
                 elif st.session_state.get(sel_key) not in rots:
                     st.session_state[sel_key] = None
                 with st.container(key="ad-box-dev-mes"):
-                    _md("<div class='dev-mes-tit'><span class='material-symbols-rounded'>calendar_month</span>"
-                        "Devolução referente ao saldo de qual mês?</div>")
+                    _md("<div class='dev-mes-tit'>Devolução referente ao saldo de qual mês?</div>")
                     mes_atual = dp.agora_sp().to_period("M").strftime("%Y-%m")
-                    cols = st.columns([1] * len(rots) + [max(0.2, 3 - len(rots))], gap="small")
+                    cols = st.columns([1] * len(rots) + [max(0.5, 3.6 - len(rots))], gap="small")
                     for col, (rot_m, m) in zip(cols, rots.items()):
                         prazo_m = dp.prazo_devolucao(m)
                         ini_m = dp.agora_sp().normalize() + pd.Timedelta(days=1)
                         dias_m = (int(sum(1 for d in pd.date_range(ini_m, prazo_m.normalize()) if d.weekday() < 5))
                                   if prazo_m.normalize() >= ini_m else 0)
                         if m == mes_atual:
-                            sub = f"Mês atual · prazo {prazo_m:%d/%m}"
+                            sub = f"Mês atual · até {prazo_m:%d/%m}"
                         else:
                             sub = (f":orange[Termina {prazo_m:%d/%m} · "
-                                   + ("último dia útil" if dias_m == 0 else
-                                      "falta 1 dia útil" if dias_m == 1 else f"faltam {dias_m} dias úteis") + "]")
+                                   + ("último dia" if dias_m == 0 else
+                                      "1 dia útil" if dias_m == 1 else f"{dias_m} dias úteis") + "]")
                         col.button(f"**{rot_m}**  \n{sub}", key=f"{sel_key}-btn-{m}", width="stretch",
                                    type="primary" if st.session_state.get(sel_key) == rot_m else "secondary",
                                    on_click=lambda k=sel_key, v=rot_m: st.session_state.__setitem__(k, v))
