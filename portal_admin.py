@@ -1490,13 +1490,15 @@ def _acompanhamento() -> None:
         gdls = [str(u.get("email", "")).strip() for u in dados.ler_usuarios()
                 if str(u.get("perfil", "")).lower() == "gdl" and u.get("ativo") and str(u.get("email", "")).strip()]
         resumo = v[(v["sit"] != "Em dia") & (v["pendente"] > 0)]
-        _md(f"<div class='ad-tit'>Enviar resumo para os GDL<span>{len(gdls)} GDL com e-mail · "
-            f"{_fmt(len(resumo))} base(s) do filtro com pendência · {dp.fmt_brl(resumo['valor'].sum())}</span></div>")
+        _md(f"<div class='ad-tit'>Enviar resumo de Leves sem devolução para os GDL<span>{len(gdls)} GDL com e-mail · "
+            f"{_fmt(len(resumo))} base(s) sem devolver com pendência · {dp.fmt_brl(resumo['valor'].sum())}</span></div>")
+        st.caption("Só as bases que não estão devolvendo (nunca devolveram ou estão há mais de 15 dias sem devolver). "
+                   "Para o resumo com **todas as pendências** do mês, use o botão no fim da tela **Pendências**.")
         if not gdls:
             st.caption("Nenhum usuário GDL ativo com e-mail cadastrado (Bases e usuários).")
         elif resumo.empty:
             st.caption("Nenhuma base do filtro sem devolver com pendência neste mês.")
-        elif st.button(f"Enviar resumo de {mes_rot} para os GDL", icon=":material/forward_to_inbox:",
+        elif st.button(f"Enviar Leves sem devolução de {mes_rot} para os GDL", icon=":material/forward_to_inbox:",
                        key="ad-ac-gdl"):
             linhas = [{"sigla": r["sigla"], "nome": r["nome"] if r["nome"] != "—" else "", "situacao": r["sit"],
                        "sem_devolver": "nunca devolveu" if r["n_dev"] == 0 else f"{int(r['dias'])} dias",
@@ -2228,7 +2230,7 @@ def _pendencias() -> None:
     with st.container(key="ad-box-pd-gdl"):
         gdls = [str(u.get("email", "")).strip() for u in dados.ler_usuarios()
                 if str(u.get("perfil", "")).lower() == "gdl" and u.get("ativo") and str(u.get("email", "")).strip()]
-        _md(f"<div class='ad-tit'>Enviar resumo de pendências para os GDL<span>{len(gdls)} GDL com e-mail · "
+        _md(f"<div class='ad-tit'>Enviar resumo de TODAS as pendências para os GDL<span>{len(gdls)} GDL com e-mail · "
             f"{_fmt(len(por_base))} base(s) do filtro com pendência · {dp.fmt_brl(por_base['valor'].sum())}</span></div>")
         if not gdls:
             st.caption("Nenhum usuário GDL ativo com e-mail cadastrado (Bases e usuários).")
@@ -2237,7 +2239,7 @@ def _pendencias() -> None:
         else:
             st.caption("Lista todas as bases com saldo pendente (não recebido no CD) em "
                        f"{comp_rot}, respeitando os filtros acima. Cópia para materiais@ e gabrielle.batista@.")
-            if st.button(f"Enviar resumo de {comp_rot} para os GDL", icon=":material/forward_to_inbox:",
+            if st.button(f"Enviar todas as pendências de {comp_rot} para os GDL", icon=":material/forward_to_inbox:",
                          key="ad-pd-gdl"):
                 nomes_gdl = _nomes_operacao()
                 linhas_gdl = [{
