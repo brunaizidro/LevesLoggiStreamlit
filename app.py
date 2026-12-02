@@ -316,9 +316,9 @@ def main():
 
     _u =st.session_state.get("usuario") or {}
     _perfil = str(_u.get("perfil", "")).lower() if _u else ""
-    # Admin, GDL e Leve (operação) usam o mesmo portal novo; o portal_admin
-    # ajusta menu, permissões e dados a cada perfil. Recebimento segue no app abaixo.
-    if _u and _perfil != "recebimento":
+    # Admin, GDL, Leve (operação) e Recebimento (Almox) usam o mesmo portal
+    # novo; o portal_admin ajusta menu, permissões e dados a cada perfil.
+    if _u:
         portal_admin.render(_u, logout)
         return
 

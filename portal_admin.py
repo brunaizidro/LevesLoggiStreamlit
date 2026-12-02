@@ -60,8 +60,10 @@ PAGINAS = [p for _, itens in MENU for p, _ in itens]
 PAGINAS_PERFIL = {
     "gdl": {"Envios", "Devoluções", "Pendências", "Acompanhamento", "Cobranças", "Bases e usuários", "Manual e ajuda"},
     "operacao": {"Envios", "Devoluções", "Cobranças", "Manual e ajuda"},
+    # Almox (perfil Recebimento): só confere devoluções no CD, com a mesma tela do admin.
+    "recebimento": {"Recebimentos", "Manual e ajuda"},
 }
-PAPEL_PERFIL = {"admin": "Gestão de Materiais", "gdl": "GDL"}
+PAPEL_PERFIL = {"admin": "Gestão de Materiais", "gdl": "GDL", "recebimento": "Recebimento"}
 
 
 def _usuario() -> dict:
@@ -70,7 +72,7 @@ def _usuario() -> dict:
 
 def _perfil() -> str:
     p = str(_usuario().get("perfil", "")).strip().lower()
-    return p if p in ("admin", "gdl") else "operacao"
+    return p if p in ("admin", "gdl", "recebimento") else "operacao"
 
 
 def _eh_admin() -> bool:
@@ -122,8 +124,11 @@ _CSS = """
 /* Esconde o aviso "Press Enter to submit form / to apply" dos campos */
 [data-testid="InputInstructions"]{display:none!important}
 /* Devoluções: pergunta do mês em destaque (admin e Leve) */
-.st-key-ad-box-dev-mes{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;margin:2px 0 0}
-.dev-mes-tit{font-size:14px;font-weight:700;color:#14213d;margin:0 0 8px}
+/* mais específico que a regra geral [class*="st-key-ad-box-"] (que dá padding às caixas) */
+div[class*="st-key-ad-box-"].st-key-ad-box-dev-mes{background:transparent!important;border:0!important;
+  box-shadow:none!important;padding:0!important;margin:0!important;border-radius:0!important;gap:8px!important}
+.dev-mes-tit{font-size:14px;font-weight:700;color:#14213d;margin:6px 0 0;line-height:1.3}
+.st-key-ad-box-dev-mes [data-testid="stHorizontalBlock"]{margin-top:14px!important}
 .dev-mes-dica{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#8a5a00;margin-top:4px}
 .dev-mes-dica .material-symbols-rounded{font-size:18px}
 /* cartões de mês */
@@ -882,7 +887,10 @@ def _devolucao_base() -> None:
                 with st.container(key="ad-box-dev-mes"):
                     _md("<div class='dev-mes-tit'>Devolução referente ao saldo de qual mês?</div>")
                     mes_atual = dp.agora_sp().to_period("M").strftime("%Y-%m")
-                    cols = st.columns([1] * len(rots) + [max(0.5, 3.6 - len(rots))], gap="small")
+                    # Os cartões juntos ocupam a mesma largura do campo Operação
+                    # (coluna 1.2 de 3.2), alinhados à esquerda com ele.
+                    n = len(rots)
+                    cols = st.columns([1.17 / n] * n + [2.03], gap="small")
                     for col, (rot_m, m) in zip(cols, rots.items()):
                         prazo_m = dp.prazo_devolucao(m)
                         ini_m = dp.agora_sp().normalize() + pd.Timedelta(days=1)
@@ -2705,14 +2713,15 @@ def render(user: dict, logout) -> None:
     st.html(_CSS)
     scan_id = st.query_params.get("dev")
     scan_token = st.query_params.get("t")
-    if scan_id and _eh_admin() and not st.session_state.get("_ad_scan_visto") == scan_id:
+    if (scan_id and (_eh_admin() or _perfil() == "recebimento")
+            and not st.session_state.get("_ad_scan_visto") == scan_id):
         st.session_state["_ad_scan_visto"] = scan_id
         st.session_state[CHAVE] = "Recebimentos"
         st.session_state[CHAVE_SUB] = "Receber no CD"
-    pagina = st.session_state.get(CHAVE, "Envios")
-    permitidas = {n for _, itens in _menu() for n, _ in itens}
-    if pagina not in permitidas:  # também barra página de outro perfil guardada na sessão
-        pagina = "Envios"
+    ordem = [n for _, itens in _menu() for n, _ in itens]
+    pagina = st.session_state.get(CHAVE) or ordem[0]
+    if pagina not in ordem:  # também barra página de outro perfil guardada na sessão
+        pagina = "Envios" if "Envios" in ordem else ordem[0]
     _sidebar(user, pagina, logout)
     try:
         if pagina == "Início":
