@@ -140,7 +140,8 @@ _CSS = """
 div[class*="st-key-ad-box-"].st-key-ad-box-dev-mes{background:transparent!important;border:0!important;
   box-shadow:none!important;padding:0!important;margin:0!important;border-radius:0!important;gap:8px!important}
 .dev-mes-tit{font-size:14px;font-weight:700;color:#14213d;margin:6px 0 0;line-height:1.3}
-.st-key-ad-box-dev-mes [data-testid="stHorizontalBlock"]{margin-top:14px!important}
+.st-key-ad-box-dev-mes [data-testid="stHorizontalBlock"]{margin-top:24px!important}
+.st-key-ad-box-dev-mes [data-testid="stColumn"]:has(button){min-width:200px!important}
 .dev-mes-dica{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#8a5a00;margin-top:4px}
 .dev-mes-dica .material-symbols-rounded{font-size:18px}
 /* cartões de mês */
@@ -982,7 +983,10 @@ def _devolucao_base() -> None:
                     # Os cartões juntos ocupam a mesma largura do campo Operação
                     # (coluna 1.2 de 3.2), alinhados à esquerda com ele.
                     n = len(rots)
-                    cols = st.columns([1.17 / n] * n + [2.03], gap="small")
+                    # Admin: mesma largura do campo Operação. Leve (sem o campo): cartões mais largos,
+                    # para o texto não cortar em telas menores.
+                    larg = 1.17 if minha is None else 1.5
+                    cols = st.columns([larg / n] * n + [max(0.6, 3.2 - larg)], gap="small")
                     for col, (rot_m, m) in zip(cols, rots.items()):
                         prazo_m = dp.prazo_devolucao(m)
                         ini_m = dp.agora_sp().normalize() + pd.Timedelta(days=1)
