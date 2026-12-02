@@ -131,6 +131,9 @@ _CSS = """
 [data-testid="stApp"] *:not([data-testid="stIconMaterial"]):not(.material-symbols-rounded){font-family:Montserrat,sans-serif!important}
 /* Esconde o aviso "Press Enter to submit form / to apply" dos campos */
 [data-testid="InputInstructions"]{display:none!important}
+/* Devoluções: rótulo da foto do veículo em negrito forte */
+[data-testid="stFileUploader"] [data-testid="stWidgetLabel"] p,
+[data-testid="stFileUploader"] [data-testid="stWidgetLabel"] strong{font-weight:800!important;color:#14213d!important}
 /* Devoluções: pergunta do mês em destaque (admin e Leve) */
 /* mais específico que a regra geral [class*="st-key-ad-box-"] (que dá padding às caixas) */
 div[class*="st-key-ad-box-"].st-key-ad-box-dev-mes{background:transparent!important;border:0!important;
@@ -1068,8 +1071,8 @@ def _devolucao_base() -> None:
                                     key=f"ad-dev-obs-{destino}")
                 foto_obrig = _perfil() == "operacao"  # o Leve é obrigado; o admin (registro manual) não
                 fotos_up = st.file_uploader(
-                    "Foto do veículo carregado com os insumos"
-                    + (f" (obrigatória, até {MAX_FOTOS_DEV})" if foto_obrig else f" (até {MAX_FOTOS_DEV})"),
+                    "**Foto do veículo carregado com os insumos"
+                    + (f" (obrigatória, até {MAX_FOTOS_DEV})**" if foto_obrig else f" (até {MAX_FOTOS_DEV})**"),
                     type=["jpg", "jpeg", "png", "webp"],
                     accept_multiple_files=True, key=f"ad-dev-fotos-{destino}-{mes}",
                     help="Tire a foto com o veículo carregado, mostrando os insumos que estão sendo devolvidos. "
