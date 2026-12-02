@@ -730,8 +730,13 @@ def _receber(scan_id, scan_token) -> None:
         valor_dev = ({} if its_all.empty else
                      (its_all["qtd_declarada"] * its_all["tipo"].map(lambda t: float(pr_rec.get(str(t).upper(), 0) or 0)))
                      .groupby(its_all["id_devolucao"]).sum().to_dict())
+        def _mes_curto(c) -> str:
+            c = str(c or "")
+            return f"{dp.rotulo_mes(c)[:3]}/{c[:4]}" if len(c) == 7 else "sem mês"
+
+        # Mês (competência) na lista: deixa claro de qual mês o recebimento vai abater.
         opcoes = {
-            f"{r['id']} — {r['destino']} · {_fmt(r['total_declarado'])} itens · "
+            f"{r['id']} — {r['destino']} · {_mes_curto(r.get('comp'))} · {_fmt(r['total_declarado'])} itens · "
             f"{dp.fmt_brl(valor_dev.get(r['id'], 0))} · {STATUS.get(str(r['status']).upper(), (r['status'],))[0]}": r["id"]
             for _, r in lista.iterrows()
         }
