@@ -1075,13 +1075,16 @@ def _devolucao_base() -> None:
                 obs = c2.text_input("Observação (opcional)", placeholder="Alguma particularidade desta devolução",
                                     key=f"ad-dev-obs-{destino}")
                 foto_obrig = _perfil() == "operacao"  # o Leve é obrigado; o admin (registro manual) não
+                st.warning("**Atenção:** na foto precisam aparecer a **placa do veículo** e os **insumos carregados**. "
+                           "As fotos são analisadas pelo time de Materiais para conferir a devolução.",
+                           icon="📸")
                 fotos_up = st.file_uploader(
                     "**Foto do veículo carregado com os insumos"
                     + (f" (obrigatória, até {MAX_FOTOS_DEV})**" if foto_obrig else f" (até {MAX_FOTOS_DEV})**"),
                     type=["jpg", "jpeg", "png", "webp"],
                     accept_multiple_files=True, key=f"ad-dev-fotos-{destino}-{mes}",
-                    help="Tire a foto com o veículo carregado, mostrando os insumos que estão sendo devolvidos. "
-                         "Ela vai para o time de Materiais junto com o número da devolução.")
+                    help="Tire a foto com o veículo carregado, mostrando a placa e os insumos que estão sendo "
+                         "devolvidos. Ela vai para o time de Materiais junto com o número da devolução.")
                 enviar = st.form_submit_button("Registrar devolução e gerar romaneio", icon=":material/assignment_return:",
                                                type="primary")
             if criada:
