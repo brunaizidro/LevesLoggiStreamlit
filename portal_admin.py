@@ -279,6 +279,7 @@ div[class*="st-key-ad-box-"].st-key-ad-box-dev-mes{background:transparent!import
 .dv-sub{font-size:12px;font-weight:600;color:#6b7a90;margin:4px 0 10px}
 .st-key-ad-dev-conf-foto{background:#eaf3ff;border:1px solid #b9d6ff;border-radius:14px;padding:16px 18px;margin-top:8px}
 .dv-conf-tit{font-size:15px;font-weight:700;color:#14213d;margin-bottom:10px}
+[class*="st-key-ad-dev-foto-sim-"] button p{font-weight:700}
 .dv-ok{display:inline-block;background:#e3f6ee;color:#0f7b5f;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700}
 [class*='st-key-ad-dev-card-'] input{font-size:20px!important;font-weight:800!important;text-align:center}
 [class*='st-key-ad-dev-card-'] label p{font-weight:700!important;font-size:13px!important}
@@ -1149,7 +1150,7 @@ def _devolucao_base() -> None:
             if st.session_state.get(chave_foto):
                 with st.container(key="ad-dev-conf-foto"):
                     _md("<div class='dv-conf-tit'>📸 As imagens estão seguindo o parâmetro de aparecer a "
-                        "<b>placa do veículo</b> e os <b>insumos</b>?</div>")
+                        "placa do veículo e os insumos?</div>")
                     with st.container(horizontal=True, gap="small"):
                         sim = st.button("Sim, gerar a devolução", type="primary", icon=":material/check:",
                                         key=f"ad-dev-foto-sim-{destino}-{mes}")
