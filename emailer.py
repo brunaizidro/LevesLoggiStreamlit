@@ -1157,32 +1157,40 @@ def enviar_fotos_devolucao(dev: dict, itens: list[dict], anexos: list[tuple[str,
     azul, texto, texto2, linha = "#006aff", "#14213d", "#66728a", "#e3e9f2"
     fonte = "Montserrat,Segoe UI,Arial,Helvetica,sans-serif"
     sigla = _escape(dev.get("destino", ""))
+    logo = _logo_loggi()
+    logo_src = "cid:logo_loggi" if logo else LOGO_URL
     linhas = "".join(
-        f'<tr><td style="padding:8px 10px;border-bottom:1px solid {linha};font-size:13px">{_escape(str(i["tipo"]).title())}</td>'
-        f'<td style="padding:8px 10px;border-bottom:1px solid {linha};font-size:13px;text-align:center;font-weight:700">'
-        f'{_fmt(i["qtd_declarada"])}</td></tr>' for i in itens)
+        f'<tr><td style="padding:10px 12px;border-bottom:{"1px solid " + linha if n < len(itens) - 1 else "0"};font-size:13px;color:{texto}">{_escape(str(i["tipo"]).title())}</td>'
+        f'<td style="padding:10px 12px;border-bottom:{"1px solid " + linha if n < len(itens) - 1 else "0"};font-size:14px;text-align:center;font-weight:800;color:{texto}">'
+        f'{_fmt(i["qtd_declarada"])}</td></tr>' for n, i in enumerate(itens))
     corpo = f"""<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#f3f6fa">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6fa;padding:24px 12px;font-family:{fonte}">
 <tr><td align="center">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid {linha}">
   <tr><td style="height:6px;background:{azul};background-image:linear-gradient(90deg,#00baff,#006aff);font-size:0;line-height:0">&nbsp;</td></tr>
-  <tr><td style="padding:24px 28px 6px">
-    <div style="font-size:11px;font-weight:700;color:#8a96aa;letter-spacing:.08em;text-transform:uppercase">Portal Leves · Fotos de devolução</div>
-    <div style="font-size:21px;font-weight:800;color:{texto};margin:10px 0 4px">{_escape(dev.get("id", ""))} · {sigla}</div>
-    <div style="font-size:13.5px;line-height:1.6;color:{texto2}">{_escape(dev.get("usuario", ""))} registrou uma devolução de
+  <tr><td style="padding:26px 32px 8px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      <td style="vertical-align:middle"><img src="{logo_src}" alt="Loggi" height="30" style="display:block;height:30px;border:0"></td>
+      <td align="right" style="vertical-align:middle;font-size:11px;font-weight:700;color:#8a96aa;letter-spacing:.08em;text-transform:uppercase">Portal Leves · Materiais</td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:18px 32px 4px">
+    <span style="display:inline-block;background:#eaf3ff;color:#0050c8;border-radius:999px;padding:5px 12px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase">&#128247; Fotos de devolução</span>
+    <div style="font-size:22px;font-weight:800;color:{texto};margin:14px 0 6px;letter-spacing:-.3px">{_escape(dev.get("id", ""))} · {sigla}</div>
+    <div style="font-size:14px;line-height:1.65;color:{texto2}">{_escape(dev.get("usuario", ""))} registrou uma devolução de
       <b style="color:{texto}">{_escape(competencia_label)}</b> com {len(anexos)} foto(s) anexada(s).
       Placa <b style="color:{texto}">{_escape(dev.get("placa", "") or "—")}</b>.</div>
   </td></tr>
-  <tr><td style="padding:14px 28px 4px">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid {linha};border-radius:10px;border-collapse:separate">
-      <tr><th style="padding:8px 10px;font-size:10.5px;color:#8a96aa;text-align:left;text-transform:uppercase">Insumo</th>
-          <th style="padding:8px 10px;font-size:10.5px;color:#8a96aa;text-transform:uppercase">Quantidade declarada</th></tr>
+  <tr><td style="padding:16px 32px 4px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid {linha};border-radius:12px;border-collapse:separate">
+      <tr><th style="padding:9px 12px;font-size:10.5px;font-weight:700;color:#8a96aa;text-align:left;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid {linha}">Insumo</th>
+          <th style="padding:9px 12px;font-size:10.5px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid {linha}">Quantidade declarada</th></tr>
       {linhas}
     </table>
   </td></tr>
-  {('<tr><td style="padding:10px 28px 0;font-size:13px;color:' + texto2 + '">Observação: ' + _escape(dev.get("obs", "")) + '</td></tr>') if dev.get("obs") else ''}
-  <tr><td style="padding:18px 28px 22px">
-    <div style="border-top:1px solid {linha};padding-top:12px;font-size:11px;color:#97a2b4;line-height:1.6">
+  {('<tr><td style="padding:10px 32px 0;font-size:13px;color:' + texto2 + '">Observação: ' + _escape(dev.get("obs", "")) + '</td></tr>') if dev.get("obs") else ''}
+  <tr><td style="padding:22px 32px 26px">
+    <div style="border-top:1px solid {linha};padding-top:14px;font-size:11px;color:#97a2b4;line-height:1.6">
       As fotos estão anexadas a este e-mail. Comunicado automático do Portal Leves · Loggi.</div>
   </td></tr>
 </table>
@@ -1193,7 +1201,8 @@ def enviar_fotos_devolucao(dev: dict, itens: list[dict], anexos: list[tuple[str,
                            + ["", f"{len(anexos)} foto(s) anexada(s).", "Portal Leves · Loggi"])
     assunto = f"[Fotos de devolução] {dev.get('id', '')} · {dev.get('destino', '')} · {competencia_label} | Portal Leves"
     return enviar_email(EMAIL_COPIA_FIXA, assunto, corpo, reply_to=reply_to, anexos=anexos,
-                        corpo_texto=texto_puro, copia_fixa=False)
+                        corpo_texto=texto_puro, copia_fixa=False,
+                        imagens_inline=[("logo_loggi", logo, "image/png")] if logo else None)
 
 
 def corpo_cobranca(operacao: str, competencia_label: str, prazo: str, itens: list[dict], total: int, precos: dict | None = None) -> str:
