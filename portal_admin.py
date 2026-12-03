@@ -277,6 +277,8 @@ div[class*="st-key-ad-box-"].st-key-ad-box-dev-mes{background:transparent!import
 .dv-saldo{font-size:32px;font-weight:800;color:#b42318;line-height:1.1;margin-top:6px;letter-spacing:-.5px}
 .dv-saldo.zero{color:#0f7b5f}.dv-saldo.valor{font-size:clamp(24px,2.2vw,34px);white-space:nowrap}
 .dv-sub{font-size:12px;font-weight:600;color:#6b7a90;margin:4px 0 10px}
+.st-key-ad-dev-conf-foto{background:#eaf3ff;border:1px solid #b9d6ff;border-radius:14px;padding:16px 18px;margin-top:8px}
+.dv-conf-tit{font-size:15px;color:#14213d;margin-bottom:10px}
 .dv-ok{display:inline-block;background:#e3f6ee;color:#0f7b5f;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700}
 [class*='st-key-ad-dev-card-'] input{font-size:20px!important;font-weight:800!important;text-align:center}
 [class*='st-key-ad-dev-card-'] label p{font-weight:700!important;font-size:13px!important}
@@ -1075,30 +1077,54 @@ def _devolucao_base() -> None:
                 obs = c2.text_input("Observação (opcional)", placeholder="Alguma particularidade desta devolução",
                                     key=f"ad-dev-obs-{destino}")
                 foto_obrig = _perfil() == "operacao"  # o Leve é obrigado; o admin (registro manual) não
-                st.warning("**Atenção:** na foto precisam aparecer a **placa do veículo** e os **insumos carregados**. "
-                           "As fotos são analisadas pelo time de Materiais para conferir a devolução.",
+                st.warning("**Atenção:** na foto precisam aparecer a **placa do veículo** e os **insumos carregados**.",
                            icon="📸")
+                # O número muda quando o Leve responde "Não" na conferência: limpa as fotos anexadas.
+                n_fotos = st.session_state.get(f"_ad_dev_fotos_n_{destino}_{mes}", 0)
                 fotos_up = st.file_uploader(
                     "**Foto do veículo carregado com os insumos"
                     + (f" (obrigatória, até {MAX_FOTOS_DEV})**" if foto_obrig else f" (até {MAX_FOTOS_DEV})**"),
                     type=["jpg", "jpeg", "png", "webp"],
-                    accept_multiple_files=True, key=f"ad-dev-fotos-{destino}-{mes}",
+                    accept_multiple_files=True, key=f"ad-dev-fotos-{destino}-{mes}-{n_fotos}",
                     help="Tire a foto com o veículo carregado, mostrando a placa e os insumos que estão sendo "
                          "devolvidos. Ela vai para o time de Materiais junto com o número da devolução.")
                 enviar = st.form_submit_button("Registrar devolução e gerar romaneio", icon=":material/assignment_return:",
                                                type="primary")
             if criada:
                 _confirmacao_devolucao(criada)
+            chave_foto = f"_ad_dev_conf_foto_{destino}_{mes}"
+            itens = [{"tipo": t, "qtd_declarada": int(q)} for t, q in qtds.items() if q > 0]
+            placa_norm = "".join(str(placa or "").upper().split()).replace("-", "")
+            fotos_up = list(fotos_up or [])
+
+            def _gerar_devolucao():
+                if excedentes := _dev_acima_do_saldo(destino, mes, itens):
+                    st.error("O saldo mudou e esta devolução passou do limite. Nada foi registrado. Saldo atual: "
+                             + ", ".join(f"{NOME.get(t, t)} {_fmt(d)} (informado {_fmt(q)})" for t, q, d in excedentes))
+                    return
+                dev_reg = {
+                    "id": dados.proximo_codigo_devolucao(), "token": uuid.uuid4().hex,
+                    "data_criacao": datetime.now(dp.TZ).strftime("%Y-%m-%d %H:%M:%S"),
+                    "usuario": user.get("nome", user.get("usuario", "")), "destino": destino,
+                    "status": dp.STATUS_TRANSITO, "total_declarado": sum(i["qtd_declarada"] for i in itens),
+                    "total_recebido": "", "data_recebimento": "", "recebido_por": "", "obs": obs,
+                    "placa": placa_norm, "competencia": mes,
+                }
+                dados.criar_devolucao(dev_reg, itens)  # pode trocar o id em caso de concorrência
+                fotos_msg = _enviar_fotos_devolucao(dev_reg, itens, fotos_up, rot, user) if fotos_up else None
+                st.session_state["_ad_dev_criada"] = {
+                    "id": dev_reg["id"], "destino": destino, "fotos": fotos_msg,
+                    "pdf": romaneio.gerar_romaneio_pdf(dev_reg, itens, dp.base_url())}
+                st.rerun()
+
             if enviar:
-                itens = [{"tipo": t, "qtd_declarada": int(q)} for t, q in qtds.items() if q > 0]
-                placa_norm = "".join(str(placa or "").upper().split()).replace("-", "")
+                st.session_state.pop(chave_foto, None)
                 # Cada gaylord volta com 1 pallet: se os números diferem, pede uma confirmação
                 # (clicar de novo com as mesmas quantidades registra normalmente).
                 g_q, p_q = int(qtds.get("GAYLORD", 0) or 0), int(qtds.get("PALLET", 0) or 0)
                 chave_conf = f"_ad_dev_conf_gp_{destino}_{mes}"
                 assinatura = (g_q, p_q, tuple(sorted((i["tipo"], i["qtd_declarada"]) for i in itens)))
                 precisa_confirmar = g_q != p_q and st.session_state.get(chave_conf) != assinatura
-                fotos_up = list(fotos_up or [])
                 if not itens:
                     st.error("Informe a quantidade de pelo menos um insumo.")
                 elif foto_obrig and not fotos_up:
@@ -1114,24 +1140,37 @@ def _devolucao_base() -> None:
                     st.warning(f"Você informou **{_fmt(g_q)} gaylord(s)** e **{_fmt(p_q)} pallet(s)**. Cada gaylord "
                                "costuma voltar com 1 pallet. Confira as quantidades. Se estiverem certas, clique em "
                                "**Registrar devolução e gerar romaneio** de novo para confirmar.")
-                elif excedentes := _dev_acima_do_saldo(destino, mes, itens):
-                    st.error("O saldo mudou e esta devolução passou do limite. Nada foi registrado. Saldo atual: "
-                             + ", ".join(f"{NOME.get(t, t)} {_fmt(d)} (informado {_fmt(q)})" for t, q, d in excedentes))
+                elif fotos_up:
+                    # Antes de gerar, o Leve confere se a foto mostra a placa e os insumos.
+                    st.session_state[chave_foto] = True
                 else:
-                    dev_reg = {
-                        "id": dados.proximo_codigo_devolucao(), "token": uuid.uuid4().hex,
-                        "data_criacao": datetime.now(dp.TZ).strftime("%Y-%m-%d %H:%M:%S"),
-                        "usuario": user.get("nome", user.get("usuario", "")), "destino": destino,
-                        "status": dp.STATUS_TRANSITO, "total_declarado": sum(i["qtd_declarada"] for i in itens),
-                        "total_recebido": "", "data_recebimento": "", "recebido_por": "", "obs": obs,
-                        "placa": placa_norm, "competencia": mes,
-                    }
-                    dados.criar_devolucao(dev_reg, itens)  # pode trocar o id em caso de concorrência
-                    fotos_msg = _enviar_fotos_devolucao(dev_reg, itens, fotos_up, rot, user) if fotos_up else None
-                    st.session_state["_ad_dev_criada"] = {
-                        "id": dev_reg["id"], "destino": destino, "fotos": fotos_msg,
-                        "pdf": romaneio.gerar_romaneio_pdf(dev_reg, itens, dp.base_url())}
+                    _gerar_devolucao()
+
+            if st.session_state.get(chave_foto):
+                with st.container(key="ad-dev-conf-foto"):
+                    _md("<div class='dv-conf-tit'>📸 As imagens estão seguindo o parâmetro de aparecer a "
+                        "<b>placa do veículo</b> e os <b>insumos</b>?</div>")
+                    b1, b2, _ = st.columns([1.6, 1.1, 1], gap="small")
+                    sim = b1.button("Sim, gerar a devolução", type="primary", icon=":material/check:",
+                                    key=f"ad-dev-foto-sim-{destino}-{mes}", width="stretch")
+                    nao = b2.button("Não, refazer", icon=":material/refresh:",
+                                    key=f"ad-dev-foto-nao-{destino}-{mes}", width="stretch")
+                if nao:
+                    st.session_state.pop(chave_foto, None)
+                    chave_n = f"_ad_dev_fotos_n_{destino}_{mes}"
+                    st.session_state[chave_n] = st.session_state.get(chave_n, 0) + 1
+                    st.session_state["_ad_dev_refazer"] = True
                     st.rerun()
+                if sim:
+                    st.session_state.pop(chave_foto, None)
+                    if not itens or not placa_norm or (foto_obrig and not fotos_up):
+                        st.error("Confira as quantidades, a placa e a foto e clique em "
+                                 "**Registrar devolução e gerar romaneio** de novo.")
+                    else:
+                        _gerar_devolucao()
+            if st.session_state.pop("_ad_dev_refazer", False):
+                st.info("Tire uma nova foto mostrando a **placa do veículo** e os **insumos carregados**, anexe "
+                        "e clique em **Registrar devolução e gerar romaneio** de novo.", icon="📸")
 
     # ---- Devoluções da operação ----
     st.write("")
