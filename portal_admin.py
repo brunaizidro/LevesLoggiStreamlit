@@ -797,7 +797,7 @@ def _receber(scan_id, scan_token) -> None:
                 dt_f = pd.to_datetime(r_f["data"], errors="coerce")
                 _md(f"<div class='pd-faixa azul'>📷 <b>{_e(r_f['itens'])} foto(s)</b> enviada(s) por e-mail"
                     + (f" em {dt_f:%d/%m às %H:%M}" if pd.notna(dt_f) else "")
-                    + f" para o materiais@. No Gmail, busque por <b>{_e(dev['id'])}</b>.</div>")
+                    + f" para materiais@loggi.com. No Gmail, busque por <b>{_e(dev['id'])}</b>.</div>")
         except Exception:  # noqa: BLE001
             pass
 
@@ -2433,7 +2433,7 @@ def _pendencias() -> None:
             st.caption("Nenhuma base com saldo pendente nos filtros escolhidos.")
         else:
             st.caption("Lista todas as bases com saldo pendente (não recebido no CD) em "
-                       f"{comp_rot}, respeitando os filtros acima. Cópia para materiais@ e gabrielle.batista@.")
+                       f"{comp_rot}, respeitando os filtros acima. Cópia para materiais@loggi.com e gabrielle.batista@loggi.com.")
             if st.button(f"Enviar todas as pendências de {comp_rot} para os GDL", icon=":material/forward_to_inbox:",
                          key="ad-pd-gdl"):
                 nomes_gdl = _nomes_operacao()
