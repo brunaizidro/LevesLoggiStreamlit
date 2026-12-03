@@ -69,6 +69,12 @@ CSS = """
 .st-key-lg-btn-suporte button *{color:#0050c8!important;font-weight:700!important;font-size:15px!important}
 .st-key-lg-btn-suporte button [data-testid="stIconMaterial"]{font-size:21px!important}
 .st-key-lg-btn-suporte button:hover{background:#d6e7ff!important;border-color:var(--azul)!important;transform:translateY(-1px);box-shadow:0 6px 16px rgba(0,106,255,.15)!important}
+.st-key-lg-btn-manual{margin-bottom:2px}
+.st-key-lg-btn-manual button{background:#fff!important;border:1px solid #cfe0ff!important;border-radius:12px!important;min-height:50px!important;
+  color:#0050c8!important;font-weight:700!important;font-size:15px!important;box-shadow:none!important;transition:all .15s}
+.st-key-lg-btn-manual button *{color:#0050c8!important;font-weight:700!important;font-size:15px!important}
+.st-key-lg-btn-manual button [data-testid="stIconMaterial"]{font-size:21px!important}
+.st-key-lg-btn-manual button:hover{background:#f5f9ff!important;border-color:var(--azul)!important;transform:translateY(-1px);box-shadow:0 6px 16px rgba(0,106,255,.15)!important}
 [class*='st-key-ct_anexo_'] [data-testid='stFileUploaderDropzoneInstructions'] span{display:none!important}
 [class*='st-key-ct_anexo_'] [data-testid='stFileUploaderDropzoneInstructions']::after{content:'PNG ou JPG · até 3 imagens de 5 MB';font-size:12.5px;color:#6b7a90;font-weight:600}
 /* ---- janela de suporte: centralizada, título azul em selo ---- */
