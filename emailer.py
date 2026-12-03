@@ -28,7 +28,7 @@ AVISO_FOTO_HTML = (
 )
 # Endereço do portal oficial (botões dos e-mails).
 PORTAL_URL = "https://levesloggiapp-1.streamlit.app/"
-# Cópias extras (CC visível) do e-mail de pendências, além de materiais@.
+# Cópias extras (CC visível) só do e-mail de pendência para o Leve, além de materiais@.
 COPIAS_PENDENCIA = ["gabrielle.batista@loggi.com"]
 
 
@@ -1145,8 +1145,7 @@ def enviar_resumo_pendencias_gdl(destinatarios: list[str], competencia: str, pra
     return enviar_email(destinatarios[0],
                         f"Leves com saldo pendente · {competencia} · {len(linhas)} bases · {_brl(valor)} | Portal Leves",
                         corpo, destinatarios_adicionais=destinatarios[1:], corpo_texto=texto,
-                        imagens_inline=[("logo_loggi", logo, "image/png")] if logo else None,
-                        copias=COPIAS_PENDENCIA)
+                        imagens_inline=[("logo_loggi", logo, "image/png")] if logo else None)
 
 
 def enviar_fotos_devolucao(dev: dict, itens: list[dict], anexos: list[tuple[str, bytes, str]],

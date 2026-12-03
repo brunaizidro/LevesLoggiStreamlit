@@ -2433,7 +2433,7 @@ def _pendencias() -> None:
             st.caption("Nenhuma base com saldo pendente nos filtros escolhidos.")
         else:
             st.caption("Lista todas as bases com saldo pendente (não recebido no CD) em "
-                       f"{comp_rot}, respeitando os filtros acima. Cópia para materiais@loggi.com e gabrielle.batista@loggi.com.")
+                       f"{comp_rot}, respeitando os filtros acima. Cópia para materiais@loggi.com.")
             if st.button(f"Enviar todas as pendências de {comp_rot} para os GDL", icon=":material/forward_to_inbox:",
                          key="ad-pd-gdl"):
                 nomes_gdl = _nomes_operacao()
@@ -2455,7 +2455,7 @@ def _pendencias() -> None:
                         dados.registrar_emails([{
                             "data": dp.agora_sp().strftime("%Y-%m-%d %H:%M:%S"), "tipo": "resumo_pendencias_gdl",
                             "destino": "TODAS", "competencia": mes, "para": ", ".join(gdls),
-                            "cc": ", ".join([emailer.EMAIL_COPIA_FIXA] + emailer.COPIAS_PENDENCIA),
+                            "cc": emailer.EMAIL_COPIA_FIXA,
                             "assunto": f"Leves com saldo pendente · {comp_rot}", "itens": int(por_base["pendente"].sum()),
                             "valor": round(float(por_base["valor"].sum()), 2), "enviado_por": u.get("nome", "")}])
                     except Exception:  # noqa: BLE001
