@@ -1159,6 +1159,15 @@ def enviar_fotos_devolucao(dev: dict, itens: list[dict], anexos: list[tuple[str,
     sigla = _escape(dev.get("destino", ""))
     logo = _logo_loggi()
     logo_src = "cid:logo_loggi" if logo else LOGO_URL
+    # Data e hora em que o Leve registrou a devolução no portal (horário de Brasília).
+    quando = ""
+    try:
+        from datetime import datetime as _dt
+        _d = _dt.strptime(str(dev.get("data_criacao", "")).strip()[:19], "%Y-%m-%d %H:%M:%S")
+        quando = f"{_d:%d/%m/%Y} às {_d:%H:%M}"
+    except ValueError:
+        quando = str(dev.get("data_criacao", "") or "").strip()
+    quando_html = (f' em <b style="color:{texto}">{_escape(quando)}</b>') if quando else ""
     linhas = "".join(
         f'<tr><td style="padding:10px 12px;border-bottom:{"1px solid " + linha if n < len(itens) - 1 else "0"};font-size:13px;color:{texto}">'
         f'<span style="background:#eaf3ff;color:{azul};border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700">'
@@ -1179,7 +1188,7 @@ def enviar_fotos_devolucao(dev: dict, itens: list[dict], anexos: list[tuple[str,
   <tr><td style="padding:18px 32px 4px">
     <span style="display:inline-block;background:#eaf3ff;color:#0050c8;border-radius:999px;padding:5px 12px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase">&#128247; Fotos de devolução</span>
     <div style="font-size:22px;font-weight:800;color:{texto};margin:14px 0 6px;letter-spacing:-.3px">{_escape(dev.get("id", ""))} · {sigla}</div>
-    <div style="font-size:14px;line-height:1.65;color:{texto2}">{_escape(dev.get("usuario", ""))} registrou uma devolução de
+    <div style="font-size:14px;line-height:1.65;color:{texto2}">{_escape(dev.get("usuario", ""))} registrou{quando_html} uma devolução de
       <b style="color:{texto}">{_escape(competencia_label)}</b> com {len(anexos)} foto(s) anexada(s).
       Placa <b style="color:{texto}">{_escape(dev.get("placa", "") or "—")}</b>.</div>
   </td></tr>
@@ -1198,7 +1207,8 @@ def enviar_fotos_devolucao(dev: dict, itens: list[dict], anexos: list[tuple[str,
 </table>
 </td></tr></table></body></html>"""
     texto_puro = "\n".join([f"Fotos de devolução {dev.get('id', '')} · {dev.get('destino', '')} · {competencia_label}",
-                            f"{dev.get('usuario', '')} · placa {dev.get('placa', '') or '—'}", ""]
+                            f"{dev.get('usuario', '')} · placa {dev.get('placa', '') or '—'}"
+                            + (f" · registrada em {quando}" if quando else ""), ""]
                            + [f"- {str(i['tipo']).title()}: {i['qtd_declarada']}" for i in itens]
                            + ["", f"{len(anexos)} foto(s) anexada(s).", "Portal Leves · Loggi"])
     assunto = f"[Fotos de devolução] {dev.get('id', '')} · {dev.get('destino', '')} · {competencia_label} | Portal Leves"
