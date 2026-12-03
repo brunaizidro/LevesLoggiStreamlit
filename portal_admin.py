@@ -278,7 +278,7 @@ div[class*="st-key-ad-box-"].st-key-ad-box-dev-mes{background:transparent!import
 .dv-saldo.zero{color:#0f7b5f}.dv-saldo.valor{font-size:clamp(24px,2.2vw,34px);white-space:nowrap}
 .dv-sub{font-size:12px;font-weight:600;color:#6b7a90;margin:4px 0 10px}
 .st-key-ad-dev-conf-foto{background:#eaf3ff;border:1px solid #b9d6ff;border-radius:14px;padding:16px 18px;margin-top:8px}
-.dv-conf-tit{font-size:15px;color:#14213d;margin-bottom:10px}
+.dv-conf-tit{font-size:15px;font-weight:700;color:#14213d;margin-bottom:10px}
 .dv-ok{display:inline-block;background:#e3f6ee;color:#0f7b5f;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700}
 [class*='st-key-ad-dev-card-'] input{font-size:20px!important;font-weight:800!important;text-align:center}
 [class*='st-key-ad-dev-card-'] label p{font-weight:700!important;font-size:13px!important}
@@ -1150,11 +1150,11 @@ def _devolucao_base() -> None:
                 with st.container(key="ad-dev-conf-foto"):
                     _md("<div class='dv-conf-tit'>📸 As imagens estão seguindo o parâmetro de aparecer a "
                         "<b>placa do veículo</b> e os <b>insumos</b>?</div>")
-                    b1, b2, _ = st.columns([1.6, 1.1, 1], gap="small")
-                    sim = b1.button("Sim, gerar a devolução", type="primary", icon=":material/check:",
-                                    key=f"ad-dev-foto-sim-{destino}-{mes}", width="stretch")
-                    nao = b2.button("Não, refazer", icon=":material/refresh:",
-                                    key=f"ad-dev-foto-nao-{destino}-{mes}", width="stretch")
+                    with st.container(horizontal=True, gap="small"):
+                        sim = st.button("Sim, gerar a devolução", type="primary", icon=":material/check:",
+                                        key=f"ad-dev-foto-sim-{destino}-{mes}")
+                        nao = st.button("Não, refazer", icon=":material/refresh:",
+                                        key=f"ad-dev-foto-nao-{destino}-{mes}")
                 if nao:
                     st.session_state.pop(chave_foto, None)
                     chave_n = f"_ad_dev_fotos_n_{destino}_{mes}"
