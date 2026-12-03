@@ -297,8 +297,10 @@ def _tela_login_conteudo():
                     st.session_state["recuperacao_usuario"] = ""
                     st.rerun()
 
-            # Suporte (o manual saiu da tela de login).
+            # Ajuda: manual do portal (passo a passo para a operação Leve) e suporte.
             st.markdown("<div class='lg-sep'>Precisa de ajuda?</div>", unsafe_allow_html=True)
+            manual.botao_manual_portal(key="lg-btn-manual", label="Manual do portal (PDF)",
+                                       icon=":material/menu_book:", width="stretch")
             if st.button("Falar com o suporte", key="lg-btn-suporte", width="stretch",
                          icon=":material/support_agent:"):
                 _janela_suporte()
