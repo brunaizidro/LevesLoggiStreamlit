@@ -1160,7 +1160,9 @@ def enviar_fotos_devolucao(dev: dict, itens: list[dict], anexos: list[tuple[str,
     logo = _logo_loggi()
     logo_src = "cid:logo_loggi" if logo else LOGO_URL
     linhas = "".join(
-        f'<tr><td style="padding:10px 12px;border-bottom:{"1px solid " + linha if n < len(itens) - 1 else "0"};font-size:13px;color:{texto}">{_escape(str(i["tipo"]).title())}</td>'
+        f'<tr><td style="padding:10px 12px;border-bottom:{"1px solid " + linha if n < len(itens) - 1 else "0"};font-size:13px;color:{texto}">'
+        f'<span style="background:#eaf3ff;color:{azul};border-radius:999px;padding:4px 10px;font-size:12px;font-weight:700">'
+        f'{_escape(str(i["tipo"]).upper())}</span></td>'
         f'<td style="padding:10px 12px;border-bottom:{"1px solid " + linha if n < len(itens) - 1 else "0"};font-size:14px;text-align:center;font-weight:800;color:{texto}">'
         f'{_fmt(i["qtd_declarada"])}</td></tr>' for n, i in enumerate(itens))
     corpo = f"""<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#f3f6fa">
