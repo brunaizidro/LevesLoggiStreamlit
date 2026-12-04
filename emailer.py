@@ -15,7 +15,8 @@ import data_extraction as dados
 CAMPOS_OBRIGATORIOS = ["smtp_host", "smtp_port", "smtp_user", "smtp_from"]
 LOGO_URL = "https://raw.githubusercontent.com/brunaizidro/LevesLoggiStreamlit/master/image_simbolo_lebre.png"
 EMAIL_COPIA_FIXA = "materiais@loggi.com"
-# Aviso nos e-mails às bases: foto do veículo carregado é obrigatória ao registrar a devolução.
+# Aviso de foto obrigatória. FORA DE USO desde que a foto passou a ser opcional (04/12/2026);
+# para voltar a avisar, inclua {AVISO_FOTO_HTML} / AVISO_FOTO_TXT nos e-mails de pendência e alerta.
 AVISO_FOTO_TXT = ("Novo: ao registrar a devolução no portal, agora é obrigatório anexar a foto do "
                   "veículo carregado com os insumos.")
 AVISO_FOTO_HTML = (
@@ -834,7 +835,6 @@ def corpo_pendencia(
       <td align="right" style="padding:14px 18px;font-size:20px;font-weight:800;color:#b42318">{_brl(tot_val)}</td>
     </tr></table>
   </td></tr>
-  {AVISO_FOTO_HTML}
   <tr><td align="center" style="padding:24px 32px 6px">
     <a href="{link_portal}" style="display:inline-block;background:{azul};color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:13px 26px;border-radius:10px">Registrar devolução no portal</a>
     {('<a href="' + link_contestar + '" style="display:inline-block;margin-left:8px;background:#ffffff;color:' + azul + ';border:1.5px solid ' + azul + ';text-decoration:none;font-weight:700;font-size:14px;padding:11.5px 24px;border-radius:10px">Contestar valores</a>') if link_contestar else ''}
@@ -868,7 +868,7 @@ def enviar_pendencia(
          f"Pendência de devolução de insumos — competência {competencia_label or ''}"
          + (f" (prazo {prazo})" if prazo else "") + ":"]
         + [f"- {str(i.get('tipo', '')).title()}: {_fmt(i.get('pendente', 0))} pendente(s)" for i in itens]
-        + ["", AVISO_FOTO_TXT, "Registre a devolução no portal: https://levesloggiapp-1.streamlit.app/",
+        + ["", "Registre a devolução no portal: https://levesloggiapp-1.streamlit.app/",
            (f"Se os números não baterem, conteste aqui: {link_contestar}" if link_contestar
             else "Se os números não baterem, responda este e-mail."), "Portal Leves · Loggi"])
     # Assunto curto: sigla, competência e prazo (o nome completo da operação vai no corpo).
@@ -936,7 +936,6 @@ def corpo_alerta_devolucao(operacao: str, sigla: str, n_devolucoes: int, dias: i
       <span style="color:{texto2}">Pode ser coleta, transporte, quantidade divergente ou dúvida no portal. Responda este e-mail contando o que está acontecendo que a gente ajuda a resolver.</span></td>
     </tr></table>
   </td></tr>
-  {AVISO_FOTO_HTML}
   <tr><td align="center" style="padding:24px 32px 6px">
     <a href="https://levesloggiapp-1.streamlit.app/" style="display:inline-block;background:{azul};color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:13px 26px;border-radius:10px">Registrar devolução no portal</a>
   </td></tr>
@@ -963,7 +962,7 @@ def enviar_alerta_devolucao(destinatario: str, operacao: str, sigla: str, n_devo
         f"Estamos acompanhando as devoluções de insumos: {situacao}.",
         f"Pendentes{(' em ' + competencia) if competencia else ' hoje'}: " + ", ".join(f"{int(pendentes.get(t, 0))} {n}" for t, n in
                                        (("SACA", "sacas"), ("GAYLORD", "gaylords"), ("PALLET", "pallets"))) + ".",
-        "", AVISO_FOTO_TXT, "Está com alguma dificuldade para devolver? Responda este e-mail que a gente ajuda.",
+        "", "Está com alguma dificuldade para devolver? Responda este e-mail que a gente ajuda.",
         "Registrar devolução: https://levesloggiapp-1.streamlit.app/", "Portal Leves · Loggi"])
     return enviar_email(destinatario, f"Devolução de insumos · {sigla} · {situacao} | Portal Leves", corpo,
                         destinatarios_adicionais=destinatarios_adicionais, corpo_texto=texto,
