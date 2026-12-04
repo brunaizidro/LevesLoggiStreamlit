@@ -60,7 +60,10 @@ CAB_DEVOLUCOES = [
 CAB_DEV_ITENS = ["id_devolucao", "tipo", "qtd_declarada", "qtd_recebida"]
 CAB_COBRANCAS = ["id", "data", "competencia", "destino", "tipo", "qtd", "prazo_dias", "gerado_por"]
 CAB_CHAMADOS = ["numero", "data", "nome", "email", "base", "origem", "mensagem", "anexos",
-                "respondido_em", "respondido_por"]
+                "respondido_em", "respondido_por",
+                # Gravadas pelo script do Gmail (K) e pelo portal (L): o Leve escreveu de novo
+                # depois da resposta, e quando essa nova mensagem foi dada como resolvida.
+                "nova_msg_em", "nova_msg_vista_em"]
 
 # Os chamados continuam a contagem dos que chegaram por e-mail antes da aba
 # Chamados existir (~416 no Gmail até 30/11/2026). Ajustável pela chave
@@ -603,24 +606,31 @@ def registrar_emails(registros: list[dict]) -> None:
 
 
 def marcar_chamado_respondido(numero: str, quando: str, quem: str) -> bool:
-    """Grava respondido_em / respondido_por de um chamado (marcação manual no portal).
+    """Marcação manual no portal.
 
-    Não sobrescreve uma resposta já registrada (ex.: pelo script do Gmail).
+    - Sem resposta ainda: grava respondido_em / respondido_por.
+    - Já respondido, mas com nova mensagem do Leve: limpa a nova mensagem e grava
+      nova_msg_vista_em (o script do Gmail só reabre se o Leve escrever de novo depois).
+    Não sobrescreve a primeira resposta já registrada (o tempo de resposta não muda).
     """
     from gspread.utils import rowcol_to_a1
 
     ws = _aba(ABA_CHAMADOS, CAB_CHAMADOS)
     ss = _planilha()
     col_em = _col(CAB_CHAMADOS, "respondido_em")
-    faixa = f"'{ABA_CHAMADOS}'!A:{rowcol_to_a1(1, col_em)[:-1]}"
+    col_nova = _col(CAB_CHAMADOS, "nova_msg_em")
+    faixa = f"'{ABA_CHAMADOS}'!A:{rowcol_to_a1(1, col_nova + 1)[:-1]}"
     linhas = ss.values_get(faixa).get("values", [])
     for i, r in enumerate(linhas):
         if i and r and str(r[0]).strip() == numero:
-            if len(r) >= col_em and str(r[col_em - 1]).strip():
-                return False  # já respondido
-            ss.values_batch_update({"valueInputOption": "RAW", "data": [
-                {"range": f"'{ABA_CHAMADOS}'!{rowcol_to_a1(i + 1, col_em)}", "values": [[quando, quem]]},
-            ]})
+            r = list(r) + [""] * (col_nova + 1 - len(r))
+            if not str(r[col_em - 1]).strip():
+                dados_upd = [{"range": f"'{ABA_CHAMADOS}'!{rowcol_to_a1(i + 1, col_em)}", "values": [[quando, quem]]}]
+            elif str(r[col_nova - 1]).strip():
+                dados_upd = [{"range": f"'{ABA_CHAMADOS}'!{rowcol_to_a1(i + 1, col_nova)}", "values": [["", quando]]}]
+            else:
+                return False  # já respondido e sem nova mensagem
+            ss.values_batch_update({"valueInputOption": "RAW", "data": dados_upd})
             limpar_cache("chamados")
             return True
     del ws

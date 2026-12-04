@@ -224,7 +224,7 @@ div[class*="st-key-ad-box-"].st-key-ad-box-dev-mes{background:transparent!import
 .ch-t th{white-space:nowrap}
 .ch-t.ac-t th{white-space:normal;word-break:normal;overflow-wrap:normal;line-height:1.3;vertical-align:bottom;font-size:10.5px;letter-spacing:.03em;padding:10px 6px}
 .ch-t.ac-t td{padding:12px 6px}
-.ch-sel.sim{background:#e5f6ec;color:#0f7b5f}.ch-sel.nao{background:#fff4d6;color:#9a6700}.ch-sel.anx{background:#eaf3ff;color:#0050c8}
+.ch-sel.sim{background:#e5f6ec;color:#0f7b5f}.ch-sel.nao{background:#fff4d6;color:#9a6700}.ch-sel.anx{background:#eaf3ff;color:#0050c8}.ch-sel.nova{background:#fdecec;color:#b42318}
 .ch-t td.c{text-align:center}.ch-t th.c{text-align:center}
 @media (max-width:1100px){.ch-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .ad-big .d{font-size:12.5px;font-weight:700;margin-top:8px}.ad-big .d.up{color:#0f7b5f}.ad-big .d.down{color:#b42318}.ad-big .d.neu{color:#6b7a90}
@@ -1735,7 +1735,7 @@ def _chamados() -> None:
         _md("<div class='dv-vazio'><b>Nenhum chamado registrado ainda.</b>"
             "<span>Os chamados abertos pelo portal aparecem aqui.</span></div>")
         return
-    for c in ("respondido_em", "respondido_por", "anexos", "origem"):
+    for c in ("respondido_em", "respondido_por", "anexos", "origem", "nova_msg_em"):
         if c not in df.columns:
             df[c] = ""
     # Contestação = chamado aberto pelo botão "Contestar valores" do e-mail de pendência.
@@ -1746,6 +1746,10 @@ def _chamados() -> None:
     df = df.dropna(subset=["dt"]).sort_values("dt", ascending=False)
     df["dia"] = df["dt"].dt.normalize()
     df["respondido"] = df["dt_resp"].notna()
+    # Nova mensagem do Leve depois da resposta (gravada pelo script do Gmail): volta a aguardar.
+    df["dt_nova"] = pd.to_datetime(df["nova_msg_em"], errors="coerce")
+    df["nova_msg"] = df["respondido"] & df["dt_nova"].notna()
+    df["aguardando"] = ~df["respondido"] | df["nova_msg"]
     df["horas"] = [_horas_uteis(a, b) if r else None for a, b, r in zip(df["dt"], df["dt_resp"], df["respondido"])]
     df["tem_anexo"] = df["anexos"].astype(str).str.strip().ne("") & ~df["anexos"].astype(str).str.strip().isin(["0", "Não", "nao"])
     hoje = dp.agora_sp().normalize()
@@ -1782,22 +1786,24 @@ def _chamados() -> None:
         v = v[alvo.str.contains(b, regex=False)]
     v_cards = v  # os cards consideram período, base e busca; a situação filtra só a lista
     if sit == "Aguardando resposta":
-        v = v[~v["respondido"]]
+        v = v[v["aguardando"]]
     elif sit == "Respondidos":
-        v = v[v["respondido"]]
+        v = v[~v["aguardando"]]
 
     # ---- Cards pequenos ----
     n = len(v_cards)
-    resp = v_cards[v_cards["respondido"]]
-    aguard = n - len(resp)
+    resp = v_cards[v_cards["respondido"]]  # tempo de resposta: sempre a primeira resposta
+    aguard = int(v_cards["aguardando"].sum())
+    n_nova = int(v_cards["nova_msg"].sum())
     media = float(resp["horas"].mean()) if len(resp) else None
     no_prazo = 100 * float((resp["horas"] <= 24).mean()) if len(resp) else None
     pico = v_cards.groupby("dia").size()
     pico_txt = f"pico: {int(pico.max())} em {pico.idxmax():%d/%m}" if len(pico) else ""
     cards = [
         ("az", "Abertos", _fmt(n), (f"{_fmt(int(v_cards['contest'].sum()))} contestação(ões) · " if v_cards["contest"].any() else "") + pico_txt),
-        ("vd", "Respondidos", _fmt(len(resp)), f"{100 * len(resp) / n:.0f}% do total".replace(".", ",") if n else ""),
-        ("am" if aguard else "", "Aguardando resposta", _fmt(aguard), "sem resposta no e-mail"),
+        ("vd", "Respondidos", _fmt(n - aguard), f"{100 * (n - aguard) / n:.0f}% do total".replace(".", ",") if n else ""),
+        ("am" if aguard else "", "Aguardando resposta", _fmt(aguard),
+         f"{_fmt(n_nova)} com nova mensagem do Leve" if n_nova else "sem resposta no e-mail"),
         ("", "Tempo médio de resposta", _fmt_horas(media) if media is not None else "—", "em horas úteis"),
         ("", "Respondidos em até 24h úteis", f"{no_prazo:.0f}%" if no_prazo is not None else "—", "prazo combinado com as bases"),
     ]
@@ -1816,8 +1822,8 @@ def _chamados() -> None:
             if periodo == "Últimos 30 dias":
                 ini_g = hoje - pd.Timedelta(days=29)
             dias = pd.date_range(ini_g, max(v_cards["dia"].max(), hoje if periodo == "Últimos 30 dias" else v_cards["dia"].max()))
-            r_dia = v_cards[v_cards["respondido"]].groupby("dia").size().reindex(dias, fill_value=0)
-            a_dia = v_cards[~v_cards["respondido"]].groupby("dia").size().reindex(dias, fill_value=0)
+            r_dia = v_cards[~v_cards["aguardando"]].groupby("dia").size().reindex(dias, fill_value=0)
+            a_dia = v_cards[v_cards["aguardando"]].groupby("dia").size().reindex(dias, fill_value=0)
             fig = go.Figure()
             fig.add_trace(go.Bar(x=dias, y=r_dia.values, name="Respondidos", marker=dict(color="#006aff", line=dict(width=0)),
                                  hovertemplate="%{x|%d/%m}: %{y} respondido(s)<extra></extra>"))
@@ -1842,7 +1848,11 @@ def _chamados() -> None:
             _md("<div class='ad-vazio'>Nenhum chamado para esse filtro.</div>")
         else:
             def linha(r) -> str:
-                if r["respondido"]:
+                if r["nova_msg"]:
+                    resp_html = (f"<span class='ch-sel nova' title='Respondido em {r['dt_resp']:%d/%m/%Y %H:%M}. "
+                                 f"O Leve escreveu de novo em {r['dt_nova']:%d/%m/%Y %H:%M}'>Nova msg</span>")
+                    tempo = _fmt_horas(r["horas"])
+                elif r["respondido"]:
                     resp_html = (f"<span class='ch-sel sim' title='Respondido em {r['dt_resp']:%d/%m/%Y %H:%M}"
                                  f"{' por ' + _e(r['respondido_por']) if r['respondido_por'] else ''}'>Sim</span>")
                     tempo = _fmt_horas(r["horas"])
@@ -1866,10 +1876,11 @@ def _chamados() -> None:
                 st.caption(f"Mostrando os 150 mais recentes de {_fmt(len(v))}. Use os filtros ou exporte o Excel para ver todos.")
 
         # marcar à mão quando a resposta não foi pelo e-mail (ou o script ainda não passou)
-        pend = df[~df["respondido"]]
+        pend = df[df["aguardando"]]
         if not pend.empty:
             c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
-            escolha = c1.selectbox("Marcar como respondido", pend["numero"] + " · " + pend["nome"],
+            escolha = c1.selectbox("Marcar como respondido",
+                                   pend["numero"] + " · " + pend["nome"] + pend["nova_msg"].map({True: " · nova mensagem do Leve", False: ""}),
                                    index=None, placeholder="Escolha um chamado aguardando resposta", key="ad-ch-marcar")
             if c2.button("Marcar respondido", icon=":material/check:", key="ad-ch-marcar-btn", width="stretch",
                          disabled=not escolha):
@@ -1883,11 +1894,13 @@ def _chamados() -> None:
         exp = v.assign(**{"Aberto em": v["dt"].dt.strftime("%d/%m/%Y %H:%M"),
                           "Tipo": ["Contestação · " + m if c else "Dúvida" for c, m in zip(v["contest"], v["contest_mes"])],
                           "Anexo": v["tem_anexo"].map({True: "Sim", False: "Não"}),
-                          "Respondido": v["respondido"].map({True: "Sim", False: "Não"}),
+                          "Respondido": [("Nova mensagem do Leve" if nm else "Sim") if r else "Não"
+                                         for r, nm in zip(v["respondido"], v["nova_msg"])],
+                          "Nova mensagem do Leve em": v["dt_nova"].where(v["nova_msg"]).dt.strftime("%d/%m/%Y %H:%M").fillna(""),
                           "Respondido em": v["dt_resp"].dt.strftime("%d/%m/%Y %H:%M").fillna(""),
                           "Tempo de resposta (h úteis)": v["horas"].map(lambda h: round(h, 1) if h is not None and h == h else "")})[
             ["numero", "Aberto em", "Tipo", "base", "nome", "email", "mensagem", "Anexo", "Respondido", "Respondido em",
-             "Tempo de resposta (h úteis)"]].rename(
+             "Tempo de resposta (h úteis)", "Nova mensagem do Leve em"]].rename(
             columns={"numero": "Chamado", "base": "Base", "nome": "Operação", "email": "E-mail", "mensagem": "Mensagem"})
         por_dia = (v_cards.groupby("dia").agg(Abertos=("numero", "count"), Respondidos=("respondido", "sum"))
                    .reset_index().sort_values("dia"))
@@ -2040,7 +2053,8 @@ def _acompanhamento_cobranca(mes: str) -> tuple[dict, dict]:
             for d, g in ch.sort_values("dt").groupby(ch["base"].map(dp._normalizar)):
                 r = g.iloc[-1]
                 cont[d] = {"numero": r["numero"], "mensagem": str(r.get("mensagem", ""))[:300],
-                           "respondido": bool(str(r.get("respondido_em", "") or "").strip())}
+                           "respondido": bool(str(r.get("respondido_em", "") or "").strip())
+                                         and not str(r.get("nova_msg_em", "") or "").strip()}
     except Exception:  # noqa: BLE001
         pass
     return ult, cont
@@ -2898,7 +2912,7 @@ def _meus_chamados(user: dict) -> None:
         if df.empty:
             v = df
         else:
-            for c in ("respondido_em", "base", "email"):
+            for c in ("respondido_em", "base", "email", "nova_msg_em"):
                 if c not in df.columns:
                     df[c] = ""
             alvo = dp._normalizar(base)
@@ -2910,6 +2924,8 @@ def _meus_chamados(user: dict) -> None:
             v = df[eh_minha].copy()
             v["dt"] = pd.to_datetime(v["data"], errors="coerce")
             v["dt_resp"] = pd.to_datetime(v["respondido_em"], errors="coerce")
+            # Escreveu de novo depois da resposta: volta a aparecer como aguardando.
+            v.loc[pd.to_datetime(v["nova_msg_em"], errors="coerce").notna(), "dt_resp"] = pd.NaT
             v = v.dropna(subset=["dt"]).sort_values("dt", ascending=False)
         aguard = int(v["dt_resp"].isna().sum()) if not v.empty else 0
         _md(f"<div class='ad-tit'>Meus chamados<span>{_fmt(len(v))} chamado(s)"
