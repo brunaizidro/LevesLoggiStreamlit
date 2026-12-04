@@ -1086,14 +1086,16 @@ def _devolucao_base() -> None:
                 placa = c1.text_input("Placa do veículo", placeholder="ABC1D23", key=f"ad-dev-placa-{destino}")
                 obs = c2.text_input("Observação (opcional)", placeholder="Alguma particularidade desta devolução",
                                     key=f"ad-dev-obs-{destino}")
-                foto_obrig = _perfil() == "operacao"  # o Leve é obrigado; o admin (registro manual) não
+                # Foto opcional para todos (antes era obrigatória para o Leve). Para voltar a exigir
+                # do Leve: foto_obrig = _perfil() == "operacao"
+                foto_obrig = False
                 st.warning("**Atenção:** na foto precisam aparecer a **placa do veículo** e os **insumos carregados**.",
                            icon="📸")
                 # O número muda quando o Leve responde "Não" na conferência: limpa as fotos anexadas.
                 n_fotos = st.session_state.get(f"_ad_dev_fotos_n_{destino}_{mes}", 0)
                 fotos_up = st.file_uploader(
                     "**Foto do veículo carregado com os insumos"
-                    + (f" (obrigatória, até {MAX_FOTOS_DEV})**" if foto_obrig else f" (até {MAX_FOTOS_DEV})**"),
+                    + (f" (obrigatória, até {MAX_FOTOS_DEV})**" if foto_obrig else f" (opcional, até {MAX_FOTOS_DEV})**"),
                     type=["jpg", "jpeg", "png", "webp"],
                     accept_multiple_files=True, key=f"ad-dev-fotos-{destino}-{mes}-{n_fotos}",
                     help="Tire a foto com o veículo carregado, mostrando a placa e os insumos que estão sendo "
