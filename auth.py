@@ -316,7 +316,7 @@ def corpo_redefinicao_senha(nome: str, codigo: str) -> str:
     </tr></table>
   </td></tr>
   <tr><td style="padding:18px 32px 4px">
-    <span style="display:inline-block;background:#eaf3ff;color:#0050c8;border-radius:999px;padding:5px 12px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase">&#128274; Redefinição de senha</span>
+    <span style="display:inline-block;background:#eaf3ff;color:#0050c8;border-radius:999px;padding:5px 12px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase">&#128272; Redefinição de senha</span>
     <div style="font-size:22px;font-weight:800;color:{texto};margin:14px 0 6px;letter-spacing:-.3px">Olá, {escape(nome or "usuário")}</div>
     <div style="font-size:14px;line-height:1.65;color:{texto2}">Recebemos uma solicitação para redefinir a sua senha de acesso ao Portal Leves. Use o código abaixo na tela de login.</div>
   </td></tr>
