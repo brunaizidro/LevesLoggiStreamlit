@@ -458,6 +458,15 @@ def _e(v) -> str:
     return html.escape(str(v))
 
 
+def _e1(v) -> str:
+    """Como _e, mas em uma linha só: quebras de linha (parágrafos do e-mail) viram espaço.
+
+    Linha em branco dentro do HTML encerra o bloco no markdown do Streamlit e o
+    texto "vaza" para fora da tabela.
+    """
+    return html.escape(" ".join(str(v).split()))
+
+
 def _md(h: str) -> None:
     st.markdown(h, unsafe_allow_html=True)
 
@@ -1840,11 +1849,11 @@ def _chamados() -> None:
                 anexo = "<span class='ch-sel anx'>Anexo</span>" if r["tem_anexo"] else "—"
                 return (f"<tr><td class='n'>{_e(r['numero'])}</td><td class='d'>{r['dt']:%d/%m/%Y %H:%M}</td>"
                         f"<td>{'<span class=ad-mes>' + _e(r['base']) + '</span>' if r['base'] else '—'}</td>"
-                        f"<td class='o' title='{_e(r['nome'])}'>{_e(r['nome'])}</td>"
-                        f"<td class='m' title='{_e(r['mensagem'])}'>"
+                        f"<td class='o' title='{_e1(r['nome'])}'>{_e1(r['nome'])}</td>"
+                        f"<td class='m' title='{_e1(r['mensagem'])}'>"
                         + (f"<span class='ch-sel nao' style='margin-right:6px'>Contestação · {_e(r['contest_mes'])}</span>"
                            if r["contest"] else "")
-                        + f"{_e(r['mensagem'])}</td>"
+                        + f"{_e1(r['mensagem'])}</td>"
                         f"<td class='c'>{anexo}</td><td class='c'>{resp_html}</td><td class='c d'>{tempo}</td></tr>")
             _md("<table class='ch-t'><colgroup><col style='width:100px'><col style='width:132px'><col style='width:74px'>"
                 "<col style='width:22%'><col><col style='width:82px'><col style='width:118px'><col style='width:92px'></colgroup>"
@@ -2908,7 +2917,7 @@ def _meus_chamados(user: dict) -> None:
             return
         linhas = "".join(
             f"<tr><td class='n'>{_e(r['numero'])}</td><td class='d'>{r['dt']:%d/%m/%Y %H:%M}</td>"
-            f"<td class='m' title='{_e(r['mensagem'])}'>{_e(r['mensagem'])}</td>"
+            f"<td class='m' title='{_e1(r['mensagem'])}'>{_e1(r['mensagem'])}</td>"
             + (f"<td class='c'><span class='ch-sel sim'>Respondido em {r['dt_resp']:%d/%m, %H:%M}</span></td>"
                if pd.notna(r["dt_resp"]) else "<td class='c'><span class='ch-sel nao'>Aguardando resposta</span></td>")
             + "</tr>"
