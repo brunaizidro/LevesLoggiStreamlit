@@ -674,7 +674,10 @@ def enviar_duvida(nome: str, email_remetente: str, mensagem: str,
         else:
             assunto = (f"[Dúvida Portal Leves] Chamado {chamado} · {nome or email_remetente}"
                        + (f" ({base})" if base else ""))
-        return enviar_email(destino, assunto, html, reply_to=email_remetente, anexos=anexos,
+        # "Responder" no Gmail já vem com o Leve e a caixa de Materiais (sem precisar adicionar).
+        responder_para = ", ".join(dict.fromkeys(
+            e for e in (email_remetente.strip(), EMAIL_COPIA_FIXA) if e))
+        return enviar_email(destino, assunto, html, reply_to=responder_para, anexos=anexos,
                             corpo_texto=texto, copias=copias,
                             imagens_inline=[("logo_loggi", logo, "image/png")] if logo else None)
 
