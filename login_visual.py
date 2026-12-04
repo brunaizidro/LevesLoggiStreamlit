@@ -26,6 +26,13 @@ CSS = """
 [data-testid="stHeader"],[data-testid="stToolbar"],[data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"]{display:none!important}
 [data-testid="stMainBlockContainer"]{max-width:100%!important;padding:0!important}
 .st-key-lg-tela > [data-testid="stHorizontalBlock"]{gap:0!important;min-height:100vh;align-items:stretch!important}
+/* O painel azul fica preso na tela: quando o formulário cresce (ex.: "Esqueci minha senha")
+   e a página rola, ele continua ocupando a altura toda, sem faixa branca embaixo. */
+@media (min-width:901px){
+  .st-key-lg-tela [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:first-child{
+    position:sticky;top:0;height:100vh;align-self:flex-start}
+  .lg-marca{height:100vh}
+}
 /* ---- painel da marca ---- */
 .lg-marca{position:relative;overflow:hidden;height:100%;min-height:100vh;box-sizing:border-box;padding:56px 64px;
   background:linear-gradient(135deg,#00baff 25%,#006aff 75%);color:#fff;display:flex;flex-direction:column}
