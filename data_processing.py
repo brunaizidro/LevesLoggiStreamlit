@@ -644,11 +644,25 @@ def _recebido_por_chave(cutoff: pd.Timestamp) -> dict:
     return {k: int(v) for k, v in g.items()}
 
 
+def separar_emails(texto) -> list[str]:
+    """Separa uma célula com um ou vários e-mails ("a@x.com, b@y.com", "a@x.com;b@y.com",
+    com espaços ou quebras de linha) em endereços válidos, sem repetir."""
+    import re
+    achados = re.findall(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", str(texto or ""))
+    return list(dict.fromkeys(e.strip().strip(".").lower() for e in achados))
+
+
 def emails_por_destino(destino: str) -> list[str]:
-    """E-mails dos usuários ativos daquele destino (para cobrança/lembrete)."""
+    """E-mails dos usuários ativos daquele destino (para cobrança/lembrete).
+
+    Uma célula pode ter mais de um e-mail: cada um vira um destinatário separado.
+    """
     alvo = _normalizar(destino)
-    return [u["email"] for u in data_extraction.ler_usuarios()
-            if u.get("email") and u.get("ativo") and _normalizar(u["destino"]) == alvo]
+    emails = []
+    for u in data_extraction.ler_usuarios():
+        if u.get("email") and u.get("ativo") and _normalizar(u["destino"]) == alvo:
+            emails += separar_emails(u["email"])
+    return list(dict.fromkeys(emails))
 
 
 def pendencias_df() -> pd.DataFrame:
