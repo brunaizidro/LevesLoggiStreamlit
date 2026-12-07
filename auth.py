@@ -355,13 +355,18 @@ def buscar_usuario_por_email(email: str, usuario: str) -> dict | None:
     except Exception:
         pass
 
+    from data_processing import separar_emails  # a célula pode ter mais de um e-mail
+
     encontrados = [
         u for u in sheets.ler_usuarios()
         if u.get("ativo")
         and str(u.get("usuario", "")).strip().lower() == usuario
-        and str(u.get("email", "")).strip().lower() == email
+        and email in separar_emails(u.get("email", ""))
     ]
-    return encontrados[0] if len(encontrados) == 1 else None
+    if len(encontrados) != 1:
+        return None
+    # O código vai só para o e-mail digitado (um dos cadastrados), não para a célula inteira.
+    return {**encontrados[0], "email": email}
 
 
 def solicitar_recuperacao_por_email(
@@ -378,11 +383,11 @@ def solicitar_recuperacao_por_email(
         # Resposta genérica para não revelar se o login ou o e-mail existe.
         return True, mensagem, ""
 
-    ok, retorno = solicitar_recuperacao(u["usuario"])
+    ok, retorno = solicitar_recuperacao(u["usuario"], email_destino=u["email"])
     return ok, retorno, u["usuario"]
 
 
-def solicitar_recuperacao(usuario: str) -> tuple[bool, str]:
+def solicitar_recuperacao(usuario: str, email_destino: str = "") -> tuple[bool, str]:
     usuario = (usuario or "").strip().lower()
     u = buscar_usuario(usuario)
 
@@ -405,8 +410,13 @@ def solicitar_recuperacao(usuario: str) -> tuple[bool, str]:
     sheets.salvar_codigo_recuperacao(u["linha"], codigo_hash, expira_em)
 
     try:
+        from data_processing import separar_emails
+
+        # Com mais de um e-mail na célula: vai para o digitado; sem ele, para o primeiro cadastrado.
+        cadastrados = separar_emails(u["email"])
+        destino_email = email_destino if email_destino in cadastrados else (cadastrados[0] if cadastrados else u["email"])
         _enviar_email_recuperacao(
-            u["email"],
+            destino_email,
             u.get("nome", ""),
             codigo,
         )

@@ -704,9 +704,7 @@ def page_6():
 
 
 def _emails_do_destino(destino: str) -> list[str]:
-    alvo = dp._normalizar(destino)
-    return [u["email"] for u in dados.ler_usuarios()
-            if u.get("email") and u.get("ativo") and dp._normalizar(u["destino"]) == alvo]
+    return dp.emails_por_destino(destino)  # separa células com mais de um e-mail
 
 
 def _enviar_cobrancas_email(cobs_mes, competencia_label: str, prazo_txt: str):
