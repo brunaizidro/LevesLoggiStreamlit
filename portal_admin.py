@@ -2597,17 +2597,18 @@ def _email_fechamento_gdl(base: pd.DataFrame, mes: str, comp_rot: str, prazo, gd
         .sort_values(["valor", "total"], ascending=False)
     contestar_ate = dp.somar_dias_uteis(dp.agora_sp(), 3)
     with st.container(key="ad-box-pd-fech-gdl"):
-        _md(f"<div class='ad-tit'>Enviar fechamento de {_e(comp_rot)} para os GDL<span>{len(gdls)} GDL com e-mail · "
+        gdls = emailer.DESTINOS_FECHAMENTO or gdls
+        _md(f"<div class='ad-tit'>Enviar fechamento de {_e(comp_rot)} para os GDL<span>"
             f"{_fmt(len(agg))} base(s) a cobrar · {dp.fmt_brl(agg['valor'].sum())}</span></div>")
         if not gdls:
-            st.caption("Nenhum usuário GDL ativo com e-mail cadastrado (Bases e usuários).")
+            st.caption("Nenhum destinatário configurado para o fechamento.")
             return
         if agg.empty:
             st.caption("Nenhuma base com insumo pendente nesta competência.")
             return
         st.caption(f"Todas as bases e insumos (não usa os filtros acima). Prazo para os GDL contestarem: até "
                    f"{contestar_ate:%d/%m/%Y} (3 dias úteis); depois, chamado para o time contábil. "
-                   "Vai com a planilha das pendências anexada e cópia para materiais@loggi.com. "
+                   f"Para: {', '.join(gdls)}, com cópia para materiais@loggi.com e a planilha das pendências anexada. "
                    "Envie antes de registrar a cobrança.")
         if not st.button(f"Enviar fechamento de {comp_rot} para os GDL", icon=":material/outgoing_mail:",
                          key=f"ad-pd-fech-gdl-{mes}"):
@@ -2645,7 +2646,7 @@ def _email_fechamento_gdl(base: pd.DataFrame, mes: str, comp_rot: str, prazo, gd
                 "enviado_por": u.get("nome", "")}])
         except Exception:  # noqa: BLE001
             pass
-        st.success(f"Fechamento de {comp_rot} enviado para {len(gdls)} GDL ({len(linhas)} bases, "
+        st.success(f"Fechamento de {comp_rot} enviado para {', '.join(gdls)} ({len(linhas)} bases, "
                    f"{dp.fmt_brl(agg['valor'].sum())}). Contestação até {contestar_ate:%d/%m/%Y}.")
 
 

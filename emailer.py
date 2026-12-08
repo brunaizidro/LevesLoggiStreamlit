@@ -29,6 +29,8 @@ AVISO_FOTO_HTML = (
 )
 # Endereço do portal oficial (botões dos e-mails).
 PORTAL_URL = "https://levesloggiapp-1.streamlit.app/"
+# Quem recebe o e-mail de fechamento da competência (todos visíveis; materiais@ em cópia).
+DESTINOS_FECHAMENTO = ["gestao.leves@loggi.com", "panmera.goncalves@loggi.com"]
 # Cópias extras (CC visível) só do e-mail de pendência para o Leve, além de materiais@.
 COPIAS_PENDENCIA = ["gabrielle.batista@loggi.com"]
 
@@ -1234,10 +1236,14 @@ def corpo_fechamento_gdl(competencia: str, prazo: str, contestar_ate: str, linha
 
 def enviar_fechamento_gdl(destinatarios: list[str], competencia: str, prazo: str, contestar_ate: str,
                           linhas: list[dict], planilha: bytes, nome_planilha: str) -> tuple[bool, str]:
-    """E-mail de fechamento da competência para os GDL, com a planilha das pendências anexada."""
-    destinatarios = [d for d in dict.fromkeys(e.strip() for e in destinatarios) if d]
+    """E-mail de fechamento da competência, com a planilha das pendências anexada.
+
+    Vai para a lista fixa DESTINOS_FECHAMENTO (+ materiais@loggi.com em cópia), todos
+    visíveis no e-mail. `destinatarios` (GDL do cadastro) só entra se a lista fixa estiver vazia.
+    """
+    destinatarios = [d for d in dict.fromkeys(e.strip() for e in (DESTINOS_FECHAMENTO or destinatarios)) if d]
     if not destinatarios:
-        return False, "Nenhum GDL com e-mail cadastrado."
+        return False, "Nenhum destinatário para o fechamento."
     logo = _logo_loggi()
     corpo = corpo_fechamento_gdl(competencia, prazo, contestar_ate, linhas,
                                  logo_src="cid:logo_loggi" if logo else LOGO_URL, nome_planilha=nome_planilha)
@@ -1253,7 +1259,7 @@ def enviar_fechamento_gdl(destinatarios: list[str], competencia: str, prazo: str
     return enviar_email(
         destinatarios[0],
         f"Fechamento · {competencia} · {len(linhas)} bases · {_brl(valor)} · contestação até {contestar_ate} | Portal Leves",
-        corpo, destinatarios_adicionais=destinatarios[1:], corpo_texto=texto,
+        corpo, copias=destinatarios[1:], corpo_texto=texto,
         anexos=[(nome_planilha, planilha,
                  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")],
         imagens_inline=[("logo_loggi", logo, "image/png")] if logo else None)
