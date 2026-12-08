@@ -1150,6 +1150,115 @@ def enviar_resumo_pendencias_gdl(destinatarios: list[str], competencia: str, pra
                         imagens_inline=[("logo_loggi", logo, "image/png")] if logo else None)
 
 
+def corpo_fechamento_gdl(competencia: str, prazo: str, contestar_ate: str, linhas: list[dict],
+                         logo_src: str = "cid:logo_loggi", nome_planilha: str = "") -> str:
+    """Fechamento da competência para os GDL: bases com insumos não recebidos no CD,
+    que serão cobrados, e o prazo para contestar antes do chamado ao time contábil.
+
+    `linhas`: sigla, nome, SACA, GAYLORD, PALLET, total, valor (ordenadas pelo valor).
+    """
+    azul, texto, texto2, linha = "#006aff", "#14213d", "#66728a", "#e3e9f2"
+    fonte = "Montserrat,Segoe UI,Arial,Helvetica,sans-serif"
+    # Estilos por classe (definidos uma vez): com muitas bases o Gmail corta e-mails acima de ~102 KB.
+    estilo = (f"<style>table.lt td{{padding:8px 5px;border-bottom:1px solid {linha};font-size:12.5px;color:{texto};"
+              f"text-align:center}}table.lt th{{font-size:10.5px;font-weight:700;color:#8a96aa;text-transform:uppercase;"
+              f"letter-spacing:.05em;padding:9px 5px;border-bottom:1px solid {linha};text-align:center}}"
+              f"table.lt .l{{text-align:left}}.sg{{color:{azul};font-weight:700}}.nm{{font-size:11px;color:{texto2}}}"
+              f".pe{{font-weight:800;color:#b42318}}.vl{{font-weight:700}}"
+              f"table.lt tr.tt td{{font-weight:800;border-bottom:0}}</style>")
+    tot = {"SACA": 0, "GAYLORD": 0, "PALLET": 0, "total": 0, "valor": 0.0}
+    partes = []
+    for r in linhas:
+        for k in tot:
+            tot[k] += r.get(k, 0) or 0
+        partes.append(f'<tr><td class="l"><span class="sg">{_escape(r["sigla"])}</span>'
+                      f'<div class="nm">{_escape(r.get("nome", ""))}</div></td>'
+                      f'<td>{_fmt(r.get("SACA", 0))}</td><td>{_fmt(r.get("GAYLORD", 0))}</td>'
+                      f'<td>{_fmt(r.get("PALLET", 0))}</td><td class="pe">{_fmt(r["total"])}</td>'
+                      f'<td class="vl">{_brl(r["valor"])}</td></tr>')
+    partes.append(f'<tr class="tt"><td class="l">Total · {len(linhas)} base(s)</td>'
+                  f'<td>{_fmt(tot["SACA"])}</td><td>{_fmt(tot["GAYLORD"])}</td><td>{_fmt(tot["PALLET"])}</td>'
+                  f'<td class="pe">{_fmt(tot["total"])}</td><td>{_brl(tot["valor"])}</td></tr>')
+    anexo_txt = (f'A planilha <b>{_escape(nome_planilha)}</b>, anexada, traz o detalhe por base e insumo.'
+                 if nome_planilha else "A planilha anexada traz o detalhe por base e insumo.")
+    return f"""<!doctype html><html><head><meta charset="utf-8">{estilo}</head><body style="margin:0;padding:0;background:#f3f6fa">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f6fa;padding:28px 12px;font-family:{fonte}">
+<tr><td align="center">
+<table role="presentation" width="720" cellpadding="0" cellspacing="0" style="max-width:720px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid {linha}">
+  <tr><td style="height:6px;background:{azul};background-image:linear-gradient(90deg,#00baff,#006aff);font-size:0;line-height:0">&nbsp;</td></tr>
+  <tr><td style="padding:26px 32px 8px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      <td style="vertical-align:middle"><img src="{logo_src}" alt="Loggi" height="30" style="display:block;height:30px;border:0"></td>
+      <td align="right" style="vertical-align:middle;font-size:11px;font-weight:700;color:#8a96aa;letter-spacing:.08em;text-transform:uppercase">Portal Leves · Materiais</td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:18px 32px 4px">
+    <span style="display:inline-block;background:#fdecec;color:#b42318;border-radius:999px;padding:5px 12px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase">Fechamento · {_escape(competencia)}</span>
+    <span style="display:inline-block;background:#fff4d6;color:#9a6700;border-radius:999px;padding:5px 12px;font-size:11px;font-weight:700;margin-left:6px">Contestação até {_escape(contestar_ate)}</span>
+    <div style="font-size:22px;font-weight:800;color:{texto};margin:14px 0 6px;letter-spacing:-.3px">Fechamento de {_escape(competencia)}</div>
+    <div style="font-size:14px;line-height:1.65;color:{texto2}">O prazo de devolução de <b style="color:{texto}">{_escape(competencia)}</b>
+      terminou em {_escape(prazo)}. As bases abaixo têm insumos que <b style="color:{texto}">não foram recebidos no CD</b> e serão cobrados.</div>
+  </td></tr>
+  <tr><td style="padding:16px 32px 0">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#fff4d6;border:1px solid #f5d28a;border-radius:12px"><tr>
+      <td style="padding:14px 18px;font-size:14px;line-height:1.6;color:#7a4f00">
+        <b>Prazo para contestar: até {_escape(contestar_ate)} (3 dias úteis).</b><br>
+        Se algum valor não confere, responda este e-mail até essa data informando a base e o motivo.
+        Depois disso, seguimos com a abertura do chamado para o time contábil.</td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:16px 32px 0">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+      <td style="background:#f7f9fc;border-radius:12px;padding:14px 16px" width="50%"><div style="font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em">Bases a cobrar</div>
+        <div style="font-size:24px;font-weight:800;color:{texto}">{len(linhas)}</div></td>
+      <td width="12"></td>
+      <td style="background:#fff5f4;border-radius:12px;padding:14px 16px" width="50%"><div style="font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em">Valor a cobrar · {_fmt(tot["total"])} itens</div>
+        <div style="font-size:24px;font-weight:800;color:#b42318">{_brl(tot["valor"])}</div></td>
+    </tr></table>
+  </td></tr>
+  <tr><td style="padding:16px 32px 0">
+    <table class="lt" role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid {linha};border-radius:12px;border-collapse:separate">
+      <tr><th class="l">Base</th><th>Sacas</th><th>Gaylords</th><th>Pallets</th><th>Itens</th><th>Valor</th></tr>
+      {"".join(partes)}
+    </table>
+  </td></tr>
+  <tr><td style="padding:22px 32px 26px">
+    <div style="border-top:1px solid {linha};padding-top:14px;font-size:11px;color:#97a2b4;line-height:1.6">
+      {anexo_txt} Valores = insumos enviados no mês − recebidos no CD, pelo preço unitário de cada insumo.
+      Enviado pelo Portal Leves · Loggi.
+    </div>
+  </td></tr>
+</table>
+</td></tr></table></body></html>"""
+
+
+def enviar_fechamento_gdl(destinatarios: list[str], competencia: str, prazo: str, contestar_ate: str,
+                          linhas: list[dict], planilha: bytes, nome_planilha: str) -> tuple[bool, str]:
+    """E-mail de fechamento da competência para os GDL, com a planilha das pendências anexada."""
+    destinatarios = [d for d in dict.fromkeys(e.strip() for e in destinatarios) if d]
+    if not destinatarios:
+        return False, "Nenhum GDL com e-mail cadastrado."
+    logo = _logo_loggi()
+    corpo = corpo_fechamento_gdl(competencia, prazo, contestar_ate, linhas,
+                                 logo_src="cid:logo_loggi" if logo else LOGO_URL, nome_planilha=nome_planilha)
+    valor = sum(r.get("valor", 0) for r in linhas)
+    texto = "\n".join(
+        [f"Fechamento de {competencia} — prazo de devolução encerrado em {prazo}.", "",
+         "Bases com insumos não recebidos no CD, que serão cobrados:"]
+        + [f"- {r['sigla']}: {r['total']} itens, {_brl(r['valor'])}" for r in linhas]
+        + ["", f"Total: {len(linhas)} bases, {_brl(valor)}.", "",
+           f"Prazo para contestar: até {contestar_ate} (3 dias úteis). Responda este e-mail com a base e o motivo.",
+           "Depois disso, seguimos com a abertura do chamado para o time contábil.",
+           f"Planilha com o detalhe em anexo: {nome_planilha}", "Portal Leves · Loggi"])
+    return enviar_email(
+        destinatarios[0],
+        f"Fechamento · {competencia} · {len(linhas)} bases · {_brl(valor)} · contestação até {contestar_ate} | Portal Leves",
+        corpo, destinatarios_adicionais=destinatarios[1:], corpo_texto=texto,
+        anexos=[(nome_planilha, planilha,
+                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")],
+        imagens_inline=[("logo_loggi", logo, "image/png")] if logo else None)
+
+
 def enviar_fotos_devolucao(dev: dict, itens: list[dict], anexos: list[tuple[str, bytes, str]],
                            competencia_label: str, reply_to: str | None = None) -> tuple[bool, str]:
     """Fotos anexadas pelo Leve ao registrar a devolução → e-mail para o time de Materiais.
