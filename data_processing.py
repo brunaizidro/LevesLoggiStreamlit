@@ -376,11 +376,13 @@ def competencia_fechavel(mes: str) -> bool:
 
 
 def _cutoff_competencia(mes: str) -> pd.Timestamp:
-    """Corte para contar devoluções: outubro/2026 considera recebimentos até hoje; demais meses seguem o prazo normal."""
-    agora = agora_sp()
-    if mes == "2026-10":
-        return agora
-    return min(prazo_devolucao(mes), agora)
+    """Corte para contar recebimentos: até agora, em qualquer competência.
+
+    O prazo (5º dia útil) vale para o Leve REGISTRAR a devolução — isso já define a
+    competência dela. O recebimento no CD pode ser feito depois do prazo, quando o time
+    conseguir, e continua abatendo a pendência daquela competência.
+    """
+    return agora_sp()
 
 
 def _competencia_do_dev(row) -> str:
