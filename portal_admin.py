@@ -979,7 +979,8 @@ def _devolucao_base() -> None:
             destino = f[0].selectbox("Operação", ops, index=None, placeholder="Escolha a operação", key="ad-dev-op")
         mes = rot = None
         if destino:
-            eleg = dp.competencias_elegiveis(destino)
+            # Admin também vê o mês anterior depois do prazo (até a cobrança dele ser registrada).
+            eleg = dp.competencias_admin(destino) if _eh_admin() else dp.competencias_elegiveis(destino)
             if eleg:
                 rots = {dp.rotulo_mes(m): m for m in eleg}
                 # Pergunta do mês em destaque, abaixo da operação, com um cartão
@@ -1006,6 +1007,8 @@ def _devolucao_base() -> None:
                                   if prazo_m.normalize() >= ini_m else 0)
                         if m == mes_atual:
                             sub = f"Mês atual · até {prazo_m:%d/%m}"
+                        elif dp.agora_sp() > prazo_m:
+                            sub = ":red[Fora do prazo · só admin]"
                         else:
                             sub = (f":orange[Termina {prazo_m:%d/%m} · "
                                    + ("último dia" if dias_m == 0 else
@@ -1030,8 +1033,13 @@ def _devolucao_base() -> None:
         prazo = dp.prazo_devolucao(mes)
         ini = dp.agora_sp().normalize() + pd.Timedelta(days=1)
         dias = int(sum(1 for d in pd.date_range(ini, prazo.normalize()) if d.weekday() < 5)) if prazo.normalize() >= ini else 0
-        _md(f"<div class='pd-faixa azul'>Saldo de <span class='ad-mes'>{_e(destino)}</span> em {_e(rot)} · prazo {prazo:%d/%m/%Y} · "
-            + ("falta 1 dia útil" if dias == 1 else f"faltam {dias} dias úteis") + "</div>")
+        if dp.agora_sp() > prazo:
+            _md(f"<div class='pd-faixa amarelo'>Saldo de <span class='ad-mes'>{_e(destino)}</span> em {_e(rot)} · "
+                f"prazo encerrado em {prazo:%d/%m/%Y}. Registro fora do prazo, liberado só para o administrador "
+                "até a cobrança do mês ser registrada.</div>")
+        else:
+            _md(f"<div class='pd-faixa azul'>Saldo de <span class='ad-mes'>{_e(destino)}</span> em {_e(rot)} · prazo {prazo:%d/%m/%Y} · "
+                + ("falta 1 dia útil" if dias == 1 else f"faltam {dias} dias úteis") + "</div>")
 
         resumo = dp.resumo_devolucao(destino, mes).set_index("tipo")
         pend = dp.pending_mes_tipo(destino, mes)

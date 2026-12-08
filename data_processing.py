@@ -429,6 +429,31 @@ def competencias_elegiveis(destino: str) -> list[str]:
     return [m for m in meses if now <= prazo_devolucao(m)]
 
 
+def competencia_cobrada(mes: str) -> bool:
+    """True quando o fechamento (cobrança) daquela competência já foi registrado."""
+    return any(str(c.get("competencia", "")).strip() == mes for c in data_extraction.ler_cobrancas())
+
+
+def competencias_admin(destino: str) -> list[str]:
+    """Meses que o ADMIN pode usar no registro de devolução.
+
+    Os mesmos do Leve e, depois do prazo, também o mês anterior — enquanto a
+    cobrança dele não for registrada no fechamento (para devoluções que chegaram
+    atrasadas e precisam abater o mês certo).
+    """
+    eleg = competencias_elegiveis(destino)
+    anterior = (agora_sp().to_period("M") - 1).strftime("%Y-%m")
+    if anterior in eleg:
+        return eleg
+    env = envios_df()
+    if env.empty:
+        return eleg
+    tem_envio = ((env["destino"].map(_normalizar) == _normalizar(destino)) & (env["mes"] == anterior)).any()
+    if tem_envio and not competencia_cobrada(anterior):
+        return sorted(set(eleg) | {anterior}, reverse=True)
+    return eleg
+
+
 def pending_mes_tipo(destino: str, mes: str) -> dict:
     """Pendência por tipo de UMA competência: enviado no mês − devolvido(comp==mes) − cobrado(comp==mes)."""
     alvo = _normalizar(destino)
