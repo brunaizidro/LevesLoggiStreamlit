@@ -298,6 +298,22 @@ def _itens_df_cache(versao_abas: tuple) -> pd.DataFrame:
     return df
 
 
+def _qtd_efetiva(it: pd.DataFrame, devs: pd.DataFrame) -> pd.Series:
+    """Quantidade que conta no saldo de cada item de devolução.
+
+    Depois que o CD registrou o recebimento (Conferido/Divergente), vale a quantidade
+    RECEBIDA; antes disso, a declarada pelo Leve. Assim, numa devolução divergente
+    (declarou 10, chegaram 8) os 2 que não chegaram voltam para o saldo/pendência,
+    em vez de aparecerem como "em trânsito" para sempre.
+    """
+    if it.empty:
+        return pd.Series(dtype=float)
+    status = it["id_devolucao"].map(devs.drop_duplicates("id").set_index("id")["status"])
+    rec = pd.to_numeric(it["qtd_recebida"], errors="coerce") if "qtd_recebida" in it.columns         else pd.Series(float("nan"), index=it.index)
+    q = rec.where(status.isin(STATUS_RECEBIDOS) & rec.notna(), it["qtd_declarada"])
+    return pd.to_numeric(q, errors="coerce").fillna(0).clip(lower=0)
+
+
 def saldo_por_tipo(destino: str) -> pd.DataFrame:
     """Saldo a devolver por tipo: enviado − devolvido_comprometido.
 
@@ -323,7 +339,7 @@ def saldo_por_tipo(destino: str) -> pd.DataFrame:
         ]
         ids = set(devs_dest["id"])
         it = its[its["id_devolucao"].isin(ids)]
-        devolvido = it.groupby("tipo")["qtd_declarada"].sum().to_dict()
+        devolvido = it.assign(q=_qtd_efetiva(it, devs)).groupby("tipo")["q"].sum().to_dict()
 
     # Já cobrado (baixado) — sai do saldo, pois não aceita mais devolução.
     cobrado = _cobrado_por_chave(agora_sp())
@@ -435,7 +451,7 @@ def pending_mes_tipo(destino: str, mes: str) -> dict:
             # "comp" já vem calculada (vetorizada) em devolucoes_df().
             d = d[d["comp"] == mes]
             it = its[its["id_devolucao"].isin(set(d["id"]))]
-            devolvido = it.groupby("tipo")["qtd_declarada"].sum().to_dict()
+            devolvido = it.assign(q=_qtd_efetiva(it, devs)).groupby("tipo")["q"].sum().to_dict()
 
     cobrado = {t: q for (dn, t), q in _cobrado_por_competencia(mes, ate=False).items() if dn == alvo}
 
@@ -473,7 +489,7 @@ def resumo_devolucao(destino: str, mes: str | None = None) -> pd.DataFrame:
         for status_set, alvo_dict in (({STATUS_TRANSITO}, transito), (STATUS_RECEBIDOS, recebido)):
             ids = set(d.loc[d["status"].isin(status_set), "id"])
             it = its[its["id_devolucao"].isin(ids)]
-            alvo_dict.update(it.groupby("tipo")["qtd_declarada"].sum().to_dict())
+            alvo_dict.update(it.assign(q=_qtd_efetiva(it, devs)).groupby("tipo")["q"].sum().to_dict())
 
     if mes:
         cob_raw = _cobrado_por_competencia(mes, ate=False)
@@ -691,7 +707,7 @@ def pendencias_df() -> pd.DataFrame:
         it = its[its["id_devolucao"].isin(set(d["id"]))].copy()
         it["destino_norm"] = it["id_devolucao"].map(mapa)
         it = it.dropna(subset=["destino_norm"])
-        devolvido = it.groupby(["destino_norm", "tipo"])["qtd_declarada"].sum().to_dict()
+        devolvido = it.assign(q=_qtd_efetiva(it, devs)).groupby(["destino_norm", "tipo"])["q"].sum().to_dict()
 
     cobrado = _cobrado_por_chave(agora_sp())
 
@@ -798,7 +814,7 @@ def _comprometido_por_competencia(mes: str) -> dict:
     it = its[its["id_devolucao"].isin(set(d["id"]))].copy()
     it["destino_norm"] = it["id_devolucao"].map(mapa)
     it = it.dropna(subset=["destino_norm"])
-    g = it.groupby(["destino_norm", "tipo"])["qtd_declarada"].sum()
+    g = it.assign(q=_qtd_efetiva(it, devs)).groupby(["destino_norm", "tipo"])["q"].sum()
     return {k: int(v) for k, v in g.items()}
 
 
@@ -850,7 +866,8 @@ def _alocar_devolucoes_fifo(
     if recebido:
         it["qtd_evento"] = it[qtd_col].fillna(it["qtd_declarada"])
     else:
-        it["qtd_evento"] = it[qtd_col]
+        # Comprometido: recebido quando o CD já conferiu; declarado enquanto está a caminho.
+        it["qtd_evento"] = _qtd_efetiva(it, devs)
     it["qtd_evento"] = pd.to_numeric(it["qtd_evento"], errors="coerce").fillna(0).clip(lower=0)
     g = it.groupby(["destino_norm", "tipo"])["qtd_evento"].sum()
     return {k: int(v) for k, v in g.items()}
