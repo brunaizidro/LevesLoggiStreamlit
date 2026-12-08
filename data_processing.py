@@ -431,7 +431,17 @@ def competencias_elegiveis(destino: str) -> list[str]:
 
 def competencia_cobrada(mes: str) -> bool:
     """True quando o fechamento (cobrança) daquela competência já foi registrado."""
-    return any(str(c.get("competencia", "")).strip() == mes for c in data_extraction.ler_cobrancas())
+    return data_extraction.competencia_ja_fechada(mes)
+
+
+def somar_dias_uteis(inicio: pd.Timestamp, dias: int) -> pd.Timestamp:
+    """Data `dias` dias úteis (seg–sex) depois de `inicio` (fim do dia)."""
+    d, n = pd.Timestamp(inicio).normalize(), 0
+    while n < dias:
+        d += pd.Timedelta(days=1)
+        if d.weekday() < 5:
+            n += 1
+    return d + pd.Timedelta(hours=23, minutes=59, seconds=59)
 
 
 def competencias_admin(destino: str) -> list[str]:

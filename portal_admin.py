@@ -2541,6 +2541,11 @@ def _pendencias() -> None:
                 else:
                     st.error(msg)
 
+    # ---- E-mail de fechamento para os GDL (antes de registrar a cobrança) ----
+    if fechavel and not fechada:
+        st.write("")
+        _email_fechamento_gdl(base, mes, comp_rot, prazo, gdls, pr)
+
     # ---- Fechamento da competência (baixa definitiva) ----
     st.write("")
     with st.container(key="ad-box-pd-fecha"):
@@ -2578,6 +2583,71 @@ def _pendencias() -> None:
                 dados.registrar_cobrancas(rows)
                 st.success(f"Cobrança de {comp_rot} registrada. Itens baixados.")
                 st.rerun()
+
+def _email_fechamento_gdl(base: pd.DataFrame, mes: str, comp_rot: str, prazo, gdls: list[str], pr: dict) -> None:
+    """Envia aos GDL o fechamento da competência (todas as bases, todos os insumos),
+    com a planilha das pendências anexada e o prazo de 3 dias úteis para contestar."""
+    import emailer
+
+    b = base[base["pend"] > 0].copy()
+    nomes = _nomes_operacao()
+    piv = b.pivot_table(index="destino", columns="tipo", values="pend", aggfunc="sum", fill_value=0) \
+        .reindex(columns=TIPOS, fill_value=0)
+    agg = b.groupby("destino").agg(total=("pend", "sum"), valor=("valor", "sum")).join(piv) \
+        .sort_values(["valor", "total"], ascending=False)
+    contestar_ate = dp.somar_dias_uteis(dp.agora_sp(), 3)
+    with st.container(key="ad-box-pd-fech-gdl"):
+        _md(f"<div class='ad-tit'>Enviar fechamento de {_e(comp_rot)} para os GDL<span>{len(gdls)} GDL com e-mail · "
+            f"{_fmt(len(agg))} base(s) a cobrar · {dp.fmt_brl(agg['valor'].sum())}</span></div>")
+        if not gdls:
+            st.caption("Nenhum usuário GDL ativo com e-mail cadastrado (Bases e usuários).")
+            return
+        if agg.empty:
+            st.caption("Nenhuma base com insumo pendente nesta competência.")
+            return
+        st.caption(f"Todas as bases e insumos (não usa os filtros acima). Prazo para os GDL contestarem: até "
+                   f"{contestar_ate:%d/%m/%Y} (3 dias úteis); depois, chamado para o time contábil. "
+                   "Vai com a planilha das pendências anexada e cópia para materiais@loggi.com. "
+                   "Envie antes de registrar a cobrança.")
+        if not st.button(f"Enviar fechamento de {comp_rot} para os GDL", icon=":material/outgoing_mail:",
+                         key=f"ad-pd-fech-gdl-{mes}"):
+            return
+        linhas = [{"sigla": str(d), "nome": nomes.get(dp._normalizar(d), "") or "",
+                   **{t: int(r[t]) for t in TIPOS}, "total": int(r["total"]), "valor": float(r["valor"])}
+                  for d, r in agg.iterrows()]
+        # Planilha: resumo por base + detalhe base × insumo.
+        resumo_x = pd.DataFrame([{"Base": l["sigla"], "Operação": l["nome"],
+                                  **{NOME[t]: l[t] for t in TIPOS},
+                                  "Itens pendentes": l["total"], "Valor (R$)": round(l["valor"], 2)} for l in linhas])
+        det = b.sort_values(["destino", "tipo"])
+        detalhe_x = pd.DataFrame({
+            "Base": det["destino"].astype(str), "Operação": det["destino"].map(lambda d: nomes.get(dp._normalizar(d), "")),
+            "Insumo": det["tipo"].map(lambda t: NOME.get(t, t)), "Enviado": det["enviado"].astype(int),
+            "Recebido no CD": det["devolvido"].astype(int), "Pendente": det["pend"].astype(int),
+            "Valor unitário (R$)": det["tipo"].map(lambda t: float(pr.get(t, 0) or 0)),
+            "Valor (R$)": det["valor"].round(2)})
+        nome_arq = f"Fechamento_{comp_rot.replace('/', '-')}_pendencias.xlsx"
+        planilha = _excel_pendencias(resumo_x, detalhe_x, f"Fechamento de {comp_rot} — insumos não recebidos no CD",
+                                     ("Por base", "Base x insumo"))
+        with st.spinner("Enviando fechamento..."):
+            ok, msg = emailer.enviar_fechamento_gdl(gdls, comp_rot, f"{prazo:%d/%m/%Y}", f"{contestar_ate:%d/%m/%Y}",
+                                                    linhas, planilha, nome_arq)
+        if not ok:
+            st.error(msg)
+            return
+        u = st.session_state.get("usuario") or {}
+        try:
+            dados.registrar_emails([{
+                "data": dp.agora_sp().strftime("%Y-%m-%d %H:%M:%S"), "tipo": "fechamento_gdl",
+                "destino": "TODAS", "competencia": mes, "para": ", ".join(gdls), "cc": emailer.EMAIL_COPIA_FIXA,
+                "assunto": f"Fechamento · {comp_rot} · contestação até {contestar_ate:%d/%m/%Y}",
+                "itens": int(agg["total"].sum()), "valor": round(float(agg["valor"].sum()), 2),
+                "enviado_por": u.get("nome", "")}])
+        except Exception:  # noqa: BLE001
+            pass
+        st.success(f"Fechamento de {comp_rot} enviado para {len(gdls)} GDL ({len(linhas)} bases, "
+                   f"{dp.fmt_brl(agg['valor'].sum())}). Contestação até {contestar_ate:%d/%m/%Y}.")
+
 
 def _excel_envios(tab: pd.DataFrame, titulo: str) -> bytes:
     """Planilha .xlsx da tabela de envios, com cabeçalho e linha de total formatados."""
