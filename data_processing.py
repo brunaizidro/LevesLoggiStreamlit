@@ -113,13 +113,31 @@ def parse_datas(valores) -> pd.Series:
     return resultado
 
 
+# Bases que não existem mais: somem de todo o portal (envios, pendências, fechamento,
+# alertas e resumos). Dá para acrescentar outras na aba Config, chave "bases_inativas"
+# (siglas separadas por vírgula).
+BASES_INATIVAS_PADRAO = {"GWK"}
+
+
+def bases_inativas() -> set[str]:
+    try:
+        extra = str(data_extraction.get_config().get("bases_inativas", "") or "")
+    except Exception:  # noqa: BLE001
+        extra = ""
+    return {_normalizar(b) for b in BASES_INATIVAS_PADRAO | set(extra.replace(";", ",").split(",")) if b.strip()}
+
+
 def envios_df() -> pd.DataFrame:
-    """DataFrame canônico de todos os envios (sem filtro de usuário).
+    """DataFrame canônico de todos os envios (sem filtro de usuário), sem as bases inativas.
 
     O resultado processado fica em cache (antes era recalculado em toda
     interação, várias vezes por página, sobre 100 mil+ linhas).
     """
-    return _envios_df_cache(data_extraction.versao("envios"))
+    df = _envios_df_cache(data_extraction.versao("envios"))
+    inativas = bases_inativas()
+    if df.empty or not inativas:
+        return df
+    return df[~df["destino_norm"].isin(inativas)]
 
 
 @st.cache_data(ttl=data_extraction.TTL_ENVIOS, show_spinner=False, max_entries=3)
