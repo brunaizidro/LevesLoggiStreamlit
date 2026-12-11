@@ -1094,9 +1094,7 @@ def _devolucao_base() -> None:
                 placa = c1.text_input("Placa do veículo", placeholder="ABC1D23", key=f"ad-dev-placa-{destino}")
                 obs = c2.text_input("Observação (opcional)", placeholder="Alguma particularidade desta devolução",
                                     key=f"ad-dev-obs-{destino}")
-                # Foto opcional para todos (antes era obrigatória para o Leve). Para voltar a exigir
-                # do Leve: foto_obrig = _perfil() == "operacao"
-                foto_obrig = False
+                foto_obrig = _perfil() == "operacao"  # o Leve é obrigado; o admin (registro manual) não
                 st.warning("**Atenção:** na foto precisam aparecer a **placa do veículo** e os **insumos carregados**.",
                            icon="📸")
                 # O número muda quando o Leve responde "Não" na conferência: limpa as fotos anexadas.
