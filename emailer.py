@@ -487,7 +487,7 @@ def _logo_loggi() -> bytes | None:
 
 def corpo_duvida(nome: str, email_remetente: str, mensagem: str, chamado: str, aberto_em: str,
                  base: str = "", origem: str = "", anexos_nomes: list[str] | None = None,
-                 logo_src: str = "cid:logo_loggi") -> tuple[str, str]:
+                 logo_src: str = "cid:logo_loggi", assunto: str = "") -> tuple[str, str]:
     """HTML (e texto puro) do chamado aberto pelo portal. Estilos inline, em tabelas,
     para ficar igual no Gmail e no Outlook."""
     azul, texto, texto2, linha = "#006aff", "#14213d", "#66728a", "#e3e9f2"
@@ -495,6 +495,16 @@ def corpo_duvida(nome: str, email_remetente: str, mensagem: str, chamado: str, a
     nome_ex = _escape(nome or "(sem nome)")
     email_ex = _escape(email_remetente)
     anexos_nomes = anexos_nomes or []
+    # Botão "Responder ao Leve": o Gmail ignora o Reply-To em e-mails enviados pela própria
+    # conta (materiais@ é alias), então o mailto já abre com o Leve em Para e Materiais em Cc.
+    from urllib.parse import quote
+    assunto_resp = assunto if assunto.lower().startswith("re:") else f"Re: {assunto}" if assunto else f"Re: Chamado {chamado}"
+    mailto_resp = (f"mailto:{quote(email_remetente.strip(), safe='@')}"
+                   f"?cc={quote(EMAIL_COPIA_FIXA, safe='@')}&subject={quote(assunto_resp, safe='')}")
+    botao_resp = (f'<tr><td style="padding:20px 32px 0"><a href="{_escape(mailto_resp)}" '
+                  f'style="display:inline-block;background:{azul};color:#ffffff;text-decoration:none;font-size:14px;'
+                  f'font-weight:700;border-radius:10px;padding:11px 20px">&#9993;&#65039; Responder ao Leve</a>'
+                  f'<div style="font-size:12px;color:{texto2};margin-top:6px">Abre a resposta já com o e-mail do Leve e o de Materiais.</div></td></tr>')
 
     def linha_info(rotulo: str, valor: str) -> str:
         return (f'<tr><td style="padding:9px 0;border-bottom:1px solid {linha};font-size:11px;font-weight:700;'
@@ -536,11 +546,12 @@ def corpo_duvida(nome: str, email_remetente: str, mensagem: str, chamado: str, a
   <tr><td style="padding:18px 32px 4px">
     <span style="display:inline-block;background:#eaf3ff;color:{azul};border-radius:999px;padding:5px 12px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase">Novo chamado</span>
     <div style="font-size:24px;font-weight:800;color:{texto};margin:12px 0 4px;letter-spacing:-.3px">Chamado {chamado}</div>
-    <div style="font-size:14px;color:{texto2}">Dúvida enviada pelo Portal Leves. Responda este e-mail para falar direto com o solicitante.</div>
+    <div style="font-size:14px;color:{texto2}">Dúvida enviada pelo Portal Leves. Use o botão <b>Responder ao Leve</b> para falar direto com o solicitante.</div>
   </td></tr>
   <tr><td style="padding:18px 32px 0">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0">{"".join(linha_info(r, v) for r, v in infos)}</table>
   </td></tr>
+  {botao_resp}
   <tr><td style="padding:22px 32px 0">
     <div style="font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Mensagem</div>
     <div style="background:#f7f9fc;border:1px solid {linha};border-left:4px solid {azul};border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.6;color:{texto};white-space:pre-wrap">{_escape(mensagem)}</div>
@@ -560,7 +571,7 @@ def corpo_duvida(nome: str, email_remetente: str, mensagem: str, chamado: str, a
         f"Base: {base or 'não identificada'}", *([f"Aberto pela: {origem}"] if origem else []),
         f"Aberto em: {aberto_em}", "", "Mensagem:", mensagem, "",
         *([f"Anexos: {', '.join(anexos_nomes)}", ""] if anexos_nomes else []),
-        "Responda este e-mail para falar direto com o solicitante. Prazo: até 24h úteis.",
+        f"Responder ao Leve: {email_remetente} (cc {EMAIL_COPIA_FIXA}). Prazo: até 24h úteis.",
     ])
     return html, texto_puro
 
@@ -664,11 +675,6 @@ def enviar_duvida(nome: str, email_remetente: str, mensagem: str,
     nomes_anexos = [a[0] for a in (anexos or [])]
 
     def _enviar(chamado: str) -> tuple[bool, str]:
-        html, texto = corpo_duvida(
-            nome, email_remetente, mensagem, chamado, aberto_em,
-            base=base, origem=origem, anexos_nomes=nomes_anexos,
-            logo_src="cid:logo_loggi" if logo else "",
-        )
         # A busca do Gmail não diferencia maiúsculas: o filtro "[Dúvida Portal LEVES]" segue valendo.
         if str(origem).startswith("Contestação"):
             assunto = (f"[Contestação Portal Leves] Chamado {chamado} · {nome or email_remetente}"
@@ -676,6 +682,11 @@ def enviar_duvida(nome: str, email_remetente: str, mensagem: str,
         else:
             assunto = (f"[Dúvida Portal Leves] Chamado {chamado} · {nome or email_remetente}"
                        + (f" ({base})" if base else ""))
+        html, texto = corpo_duvida(
+            nome, email_remetente, mensagem, chamado, aberto_em,
+            base=base, origem=origem, anexos_nomes=nomes_anexos,
+            logo_src="cid:logo_loggi" if logo else "", assunto=assunto,
+        )
         # "Responder" no Gmail já vem com o Leve e a caixa de Materiais (sem precisar adicionar).
         responder_para = ", ".join(dict.fromkeys(
             e for e in (email_remetente.strip(), EMAIL_COPIA_FIXA) if e))
