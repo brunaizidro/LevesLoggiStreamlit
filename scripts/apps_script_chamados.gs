@@ -27,13 +27,16 @@
  *  - Mensagem do Leve = mensagem na conversa enviada por um endereço que não é
  *    @loggi.com (avisos de e-mail não entregue não contam).
  *  - O e-mail automático "Recebemos seu chamado" não conta.
+ *  - Para caber na cota diária do Gmail, cada rodada só lê as conversas com
+ *    mensagem nos últimos DIAS_BUSCA dias (o que é mais antigo já está gravado).
  *  - Uma única busca no Gmail por rodada, para caber na cota do Google.
  */
 
 var ABA = 'Chamados';
 var DOMINIO = '@loggi.com';
 var DIAS_MAX = 60; // só olha chamados abertos nos últimos 60 dias
-var BUSCA = 'subject:("Dúvida Portal Leves" OR "Contestação Portal Leves") newer_than:' + DIAS_MAX + 'd';
+var DIAS_BUSCA = 3; // só lê conversas com mensagem recente (cota do Gmail)
+var BUSCA = 'subject:("Dúvida Portal Leves" OR "Contestação Portal Leves") newer_than:' + DIAS_BUSCA + 'd';
 
 // Colunas pela posição (iguais às do portal): A número, B data, F origem,
 // I respondido em, J respondido por, K nova mensagem em, L nova mensagem resolvida em.
@@ -58,6 +61,7 @@ function atualizarRespostas() {
     if (aberto && aberto < limite) continue;
 
     var msgs = conversas[numero] || [];
+    if (!msgs.length) continue; // sem mensagem recente: mantém o que já está gravado
     var primeiraLoggi = null, ultimaLoggi = null, ultimaLeve = null;
     msgs.forEach(function (m) {
       if (aberto && m.data <= aberto) return;
@@ -91,7 +95,7 @@ function atualizarRespostas() {
 /** Uma busca só: { 'CH-00214': [{data, de, loggi, resposta}, ...], ... } */
 function mensagensPorChamado_() {
   var mapa = {};
-  var threads = GmailApp.search(BUSCA, 0, 300);
+  var threads = GmailApp.search(BUSCA, 0, 100);
   if (!threads.length) return mapa;
   var todas = GmailApp.getMessagesForThreads(threads);
   todas.forEach(function (lista) {
