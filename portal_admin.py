@@ -1640,7 +1640,7 @@ def _acompanhamento() -> None:
                          width="stretch", disabled=not alvos):
                 u = st.session_state.get("usuario") or {}
                 ok_n, falhas = 0, []
-                with st.spinner("Enviando alertas..."):
+                with st.spinner(f"Enviando {len(alvos)} alerta(s)..."), emailer.sessao_smtp():
                     for a in alvos:
                         r = bases.loc[opc[a]]
                         ult = r["ult_dev"].strftime("%d/%m/%Y") if pd.notna(r["ult_dev"]) else ""
@@ -2456,14 +2456,25 @@ def _pendencias() -> None:
         else:
             c1, c2 = st.columns([2.2, 1], vertical_alignment="bottom")
             ops_mail = {f"{g['destino']} · {_fmt(g['total'])} pendentes": g for g in com_email}
-            alvo = c1.selectbox("Destinatários", [f"Todas as bases com e-mail ({len(com_email)})"] + list(ops_mail),
-                                key="ad-pd-mail-alvo")
+            # Bases que já receberam hoje o e-mail desta competência (para reenviar só o que faltou).
+            hoje = dp.agora_sp().strftime("%Y-%m-%d")
+            try:
+                ja_hoje = {str(e.get("destino", "")) for e in dados.ler_emails()
+                           if str(e.get("tipo", "")) == "pendencia" and str(e.get("competencia", "")) == str(mes)
+                           and str(e.get("data", "")).startswith(hoje)}
+            except Exception:  # noqa: BLE001
+                ja_hoje = set()
+            faltam = [g for g in com_email if g["destino"] not in ja_hoje]
+            op_todas = f"Todas as bases com e-mail ({len(com_email)})"
+            op_faltam = f"Só as que ainda não receberam hoje ({len(faltam)})"
+            opcoes = [op_todas] + ([op_faltam] if ja_hoje and faltam else []) + list(ops_mail)
+            alvo = c1.selectbox("Destinatários", opcoes, key="ad-pd-mail-alvo")
             if c2.button("Enviar e-mail", icon=":material/send:", type="primary", key="ad-pd-mail-btn", width="stretch"):
-                envio = [ops_mail[alvo]] if alvo in ops_mail else com_email
+                envio = ([ops_mail[alvo]] if alvo in ops_mail else faltam if alvo == op_faltam else com_email)
                 ok_n, falhas, enviados = 0, [], []
                 nomes_op = _nomes_operacao()
                 quem_env = (st.session_state.get("usuario") or {}).get("nome", "")
-                with st.spinner("Enviando e-mails..."):
+                with st.spinner(f"Enviando {len(envio)} e-mail(s)... pode levar alguns minutos."), emailer.sessao_smtp():
                     for g in envio:
                         nome_op = nomes_op.get(dp._normalizar(g["destino"]), "")
                         ok, msg = emailer.enviar_pendencia(

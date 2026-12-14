@@ -90,6 +90,54 @@ def _abrir_conexao(c: dict):
         raise
 
 
+# ---- Envio em lote: uma conexão SMTP para vários e-mails ----
+# O Gmail derruba a conexão ("Connection unexpectedly closed") quando o portal abre
+# um login novo por e-mail, em sequência. Dentro de `with sessao_smtp():` todos os
+# envios reaproveitam a mesma conexão (renovada a cada MSGS_POR_CONEXAO e-mails).
+_SESSAO: dict = {"ativa": False, "server": None, "enviadas": 0}
+MSGS_POR_CONEXAO = 40
+ESPERAS_RECONEXAO = (5, 20, 45)  # segundos entre novas tentativas de conexão
+
+
+class sessao_smtp:
+    def __enter__(self):
+        _SESSAO.update(ativa=True, server=None, enviadas=0)
+        return self
+
+    def __exit__(self, *_):
+        _fechar_sessao()
+        _SESSAO["ativa"] = False
+        return False
+
+
+def _fechar_sessao() -> None:
+    server = _SESSAO.get("server")
+    _SESSAO.update(server=None, enviadas=0)
+    if server is not None:
+        try:
+            server.quit()
+        except Exception:
+            try:
+                server.close()
+            except Exception:
+                pass
+
+
+def _conexao_com_retentativa(c: dict):
+    """Abre a conexão; se o servidor recusar, espera um pouco e tenta de novo."""
+    import time
+
+    ultimo = None
+    for espera in (0, *ESPERAS_RECONEXAO):
+        if espera:
+            time.sleep(espera)
+        try:
+            return _abrir_conexao(c)
+        except (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError, OSError) as e:
+            ultimo = e  # senha errada (SMTPAuthenticationError) não entra aqui: falha na hora
+    raise ultimo
+
+
 def diagnosticar_auth_detalhado() -> dict:
     """Inspeciona EHLO e mecanismos AUTH sem registrar senha ou tráfego SMTP."""
     c = config_smtp()
@@ -451,10 +499,13 @@ def enviar_email(
         if email.lower() not in [d.lower() for d in destinatarios_smtp]:
             destinatarios_smtp.append(email)
 
+    if _SESSAO["ativa"]:
+        return _enviar_na_sessao(c, remetente, destinatarios_smtp, msg, destinatario, cc)
+
     server = None
     etapa = "abertura da conexão/autenticação SMTP"
     try:
-        server = _abrir_conexao(c)
+        server = _conexao_com_retentativa(c)
         etapa = "envio da mensagem (MAIL FROM/RCPT TO/DATA)"
         resultado = server.sendmail(remetente, destinatarios_smtp, msg.as_string())
         etapa = "encerramento da sessão SMTP"
@@ -470,6 +521,31 @@ def enviar_email(
             except Exception:
                 pass
         return False, f"Falha na etapa '{etapa}' para {destinatario}: {type(e).__name__}: {e}"
+
+
+def _enviar_na_sessao(c, remetente, destinatarios_smtp, msg, destinatario, cc) -> tuple[bool, str]:
+    """Envio dentro de `sessao_smtp()`: reaproveita a conexão e reconecta se cair."""
+    texto = msg.as_string()
+    ultimo_erro, etapa = None, "abertura da conexão/autenticação SMTP"
+    for tentativa in range(2):
+        try:
+            if _SESSAO["server"] is None or _SESSAO["enviadas"] >= MSGS_POR_CONEXAO:
+                _fechar_sessao()
+                etapa = "abertura da conexão/autenticação SMTP"
+                _SESSAO["server"] = _conexao_com_retentativa(c)
+            etapa = "envio da mensagem (MAIL FROM/RCPT TO/DATA)"
+            resultado = _SESSAO["server"].sendmail(remetente, destinatarios_smtp, texto)
+            _SESSAO["enviadas"] += 1
+            if resultado:
+                return False, f"SMTP não aceitou todos os destinatários: {resultado}"
+            return True, (f"E-mail enviado para {destinatario}, com cópia para {', '.join(cc)}."
+                          if cc else f"E-mail enviado para {destinatario}.")
+        except smtplib.SMTPRecipientsRefused as e:
+            return False, f"Falha na etapa '{etapa}' para {destinatario}: {type(e).__name__}: {e}"
+        except Exception as e:  # conexão caiu: abre outra e tenta mais uma vez
+            ultimo_erro = e
+            _fechar_sessao()
+    return False, f"Falha na etapa '{etapa}' para {destinatario}: {type(ultimo_erro).__name__}: {ultimo_erro}"
 
 
 def email_suporte() -> str:
