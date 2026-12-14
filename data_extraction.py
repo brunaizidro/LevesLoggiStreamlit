@@ -252,6 +252,33 @@ def ler_envios_colunas() -> dict[str, list]:
     return cols
 
 
+ABA_SO_SACAS = "Auditoria G/P"
+
+
+@st.cache_data(ttl=TTL_ABAS, show_spinner=False)
+def ler_bases_so_sacas() -> list[str]:
+    """Siglas da aba "Auditoria G/P" (bases Leve que recebem só sacas).
+
+    Lê só a coluna A, a partir da linha de cabeçalho "Sigla". Não cria a aba:
+    se ela não existir, devolve lista vazia (a regra simplesmente não se aplica).
+    """
+    import re
+
+    try:
+        valores = _planilha().worksheet(ABA_SO_SACAS).get_values("A:A")
+    except Exception:  # noqa: BLE001
+        return []
+    siglas, achou_cab = [], False
+    for row in valores:
+        v = re.sub(r"\s+", "", str(row[0] if row else "")).upper()
+        if not achou_cab:
+            achou_cab = v == "SIGLA"
+            continue
+        if re.fullmatch(r"[A-Z0-9]{2,5}", v) and v not in siglas:
+            siglas.append(v)
+    return siglas
+
+
 def ler_envios() -> list[dict]:
     """Compatibilidade: envios como lista de dicts (data, tipo, destino, total)."""
     c = ler_envios_colunas()

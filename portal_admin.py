@@ -114,6 +114,18 @@ def _valor_it(qtd, tipo, precos: dict) -> float:
 
 
 NOME = {"SACA": "Sacas", "GAYLORD": "Gaylords", "PALLET": "Pallets"}
+
+# Bases da aba "Auditoria G/P" (recebem só sacas): selo e card dos insumos que não se aplicam.
+_ROT_SO_SACAS = dp.rotulo_mes(dp.SO_SACAS_DESDE)
+_SELO_SO_SACAS_HTML = (
+    "<div class='pd-faixa azul'><b>Esta base recebe só sacas.</b> A partir de "
+    f"{_ROT_SO_SACAS}, gaylords e pallets não entram mais no saldo nem na cobrança.</div>")
+_CHIP_SO_SACAS = "<span class='chip-so-sacas' title='Base recebe só sacas (aba Auditoria G/P)'>Só sacas</span>"
+
+
+def _card_nao_se_aplica(t: str) -> None:
+    _md(f"<div class='dv-nome'>{NOME[t].upper()}</div><div class='dv-saldo zero'>—</div>"
+        "<div class='dv-sub'>não se aplica · base recebe só sacas</div>")
 COR = {"SACA": "#006aff", "GAYLORD": "#00baff", "PALLET": "#9cc3ff"}
 STATUS = {
     "EM_TRANSITO": ("Em trânsito", "azul"),
@@ -348,6 +360,7 @@ html body [data-testid='stMain'] [data-testid='stForm'] [data-testid='stTextInpu
 .st-key-ad-manual button p{white-space:nowrap!important}
 .st-key-ad-manual button *{color:#0050c8!important;-webkit-text-fill-color:#0050c8!important;font-weight:700!important}
 .pd-faixa{border-radius:12px;padding:12px 16px;font-size:13.5px;font-weight:600;margin:6px 0 4px}
+.chip-so-sacas{display:inline-block;background:#eaf3ff;color:#0050c8;border:1px solid #cfe2ff;border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700;margin-left:6px;vertical-align:middle;white-space:nowrap}
 .pd-faixa.azul{background:#eaf3ff;color:#0050c8}.pd-faixa.amarelo{background:#fdf0d5;color:#7a4f00}.pd-faixa.verde{background:#e3f6ee;color:#0f7b5f}
 .pd-ins{padding:12px 0;border-bottom:1px solid #edf0f5}.pd-ins:last-child{border-bottom:0}
 .pd-ins-top{display:flex;justify-content:space-between;font-size:14px;color:#14213d}.pd-ins-top span{font-weight:700}
@@ -1041,6 +1054,9 @@ def _devolucao_base() -> None:
             _md(f"<div class='pd-faixa azul'>Saldo de <span class='ad-mes'>{_e(destino)}</span> em {_e(rot)} · prazo {prazo:%d/%m/%Y} · "
                 + ("falta 1 dia útil" if dias == 1 else f"faltam {dias} dias úteis") + "</div>")
 
+        tipos_base = dp.tipos_da_base(destino, mes)
+        if len(tipos_base) < len(TIPOS):
+            _md(_SELO_SO_SACAS_HTML)
         resumo = dp.resumo_devolucao(destino, mes).set_index("tipo")
         pend = dp.pending_mes_tipo(destino, mes)
         # Sem valores em R$ nesta tela: só quantidades (valores ficam em Pendências/Cobranças).
@@ -1061,6 +1077,10 @@ def _devolucao_base() -> None:
                 saldo = int(pend.get(t, 0))
                 envi = int(resumo.loc[t, "enviado"]) if t in resumo.index else 0
                 dev = int(resumo.loc[t, "em_transito"] + resumo.loc[t, "recebido"]) if t in resumo.index else 0
+                if t not in tipos_base:
+                    with col, st.container(key=f"ad-dev-card-{t}"):
+                        _card_nao_se_aplica(t)
+                    continue
                 with col, st.container(key=f"ad-dev-card-{t}"):
                     _md(f"<div class='dv-nome'>{NOME[t].upper()}</div>"
                         f"<div class='dv-saldo{' zero' if saldo == 0 else ''}'>{_fmt(saldo)}</div>"
@@ -1077,6 +1097,10 @@ def _devolucao_base() -> None:
                     saldo = int(pend.get(t, 0))
                     envi = int(resumo.loc[t, "enviado"]) if t in resumo.index else 0
                     dev = int(resumo.loc[t, "em_transito"] + resumo.loc[t, "recebido"]) if t in resumo.index else 0
+                    if t not in tipos_base:
+                        with col, st.container(key=f"ad-dev-card-{t}"):
+                            _card_nao_se_aplica(t)
+                        continue
                     with col, st.container(key=f"ad-dev-card-{t}"):
                         _md(f"<div class='dv-nome'>{NOME[t].upper()}</div>"
                             f"<div class='dv-saldo{' zero' if saldo == 0 else ''}'>{_fmt(saldo)}</div>"
@@ -2067,7 +2091,7 @@ def _acompanhamento_cobranca(mes: str) -> tuple[dict, dict]:
 
 
 def _limpar_filtros_pend() -> None:
-    for k in ("ad-pd-comp", "ad-pd-op", "ad-pd-ins"):
+    for k in ("ad-pd-comp", "ad-pd-op", "ad-pd-ins", "ad-pd-so-sacas"):
         st.session_state.pop(k, None)
 
 
@@ -2286,6 +2310,11 @@ def _pendencias() -> None:
         with f[-1]:
             st.button("Limpar filtros", icon=":material/filter_alt_off:", key="ad-pd-limpar",
                       on_click=_limpar_filtros_pend, width="stretch")
+        so_sacas = dp.bases_so_sacas()
+        so_sacas_f = False
+        if minha is None and so_sacas:
+            so_sacas_f = st.toggle(f"Só as bases que recebem só sacas ({len(so_sacas)})", key="ad-pd-so-sacas",
+                                   help="Bases da aba Auditoria G/P da planilha.")
 
     # Pendente da tela = enviado − RECEBIDO no CD (só baixa quando o recebimento
     # é confirmado). O que o Leve registrou e ainda não chegou fica "em trânsito".
@@ -2299,6 +2328,8 @@ def _pendencias() -> None:
     v = base
     if op_sel:
         v = v[v["destino"].astype(str).isin(op_sel)]
+    if so_sacas_f:
+        v = v[v["destino"].map(dp._normalizar).isin(so_sacas)]
     tipos = [t for t in TIPOS if NOME[t].upper() in ins_sel] or TIPOS
     v = v[v["tipo"].isin(tipos)]
 
@@ -2317,6 +2348,8 @@ def _pendencias() -> None:
         faixa = ("azul", f"Devoluções de {comp_rot} aceitas até {prazo:%d/%m/%Y} — "
                          + ("falta 1 dia útil." if dias == 1 else f"faltam {dias} dias úteis."))
     _md(f"<div class='pd-faixa {faixa[0]}'>{_e(faixa[1])}</div>")
+    if minha is not None and len(dp.tipos_da_base(minha, mes)) < len(TIPOS):
+        _md(_SELO_SO_SACAS_HTML)
 
     # ---- Cards ----
     pend_itens = int(v["pend"].sum())
@@ -2408,7 +2441,8 @@ def _pendencias() -> None:
                 return (f"<td><span class='ad-pill {cls}' title='{_e(c['mensagem'])}'>{_e(c['numero'])}"
                         f"{' · respondida' if c['respondido'] else ' · aberta'}</span></td>")
             corpo = "".join(
-                f"<tr><td>{_e(d)}</td><td>{_fmt(r['enviado'])}</td><td>{_fmt(r['recebido'])}</td>"
+                f"<tr><td>{_e(d)}{_CHIP_SO_SACAS if dp._normalizar(d) in so_sacas else ''}</td>"
+                f"<td>{_fmt(r['enviado'])}</td><td>{_fmt(r['recebido'])}</td>"
                 f"<td>{_fmt(r['transito'])}</td>"
                 + "".join(f"<td class='b'>{_fmt(r[t])}</td>" for t in tipos)
                 + f"<td class='b'>{dp.fmt_brl(r['valor'])}</td><td>{r['taxa']:.0f}%</td>"

@@ -127,17 +127,50 @@ def bases_inativas() -> set[str]:
     return {_normalizar(b) for b in BASES_INATIVAS_PADRAO | set(extra.replace(";", ",").split(",")) if b.strip()}
 
 
+# Bases que recebem só sacas (aba "Auditoria G/P"): a partir desta competência os
+# gaylords e pallets delas saem do portal. Meses anteriores ficam como foram cobrados.
+SO_SACAS_DESDE = "2026-12"
+TIPOS_SEM_SO_SACAS = ("GAYLORD", "PALLET")
+
+
+def bases_so_sacas() -> set[str]:
+    """Siglas normalizadas das bases que recebem só sacas."""
+    try:
+        return {_normalizar(b) for b in data_extraction.ler_bases_so_sacas()}
+    except Exception:  # noqa: BLE001
+        return set()
+
+
+def recebe_so_sacas(destino) -> bool:
+    return _normalizar(destino) in bases_so_sacas()
+
+
+def tipos_da_base(destino, mes: str | None = None) -> tuple[str, ...]:
+    """Tipos de insumo que a base devolve na competência (só SACA nas bases "só sacas")."""
+    if recebe_so_sacas(destino) and (mes is None or str(mes) >= SO_SACAS_DESDE):
+        return tuple(t for t in TIPOS_DEVOLUCAO if t not in TIPOS_SEM_SO_SACAS)
+    return TIPOS_DEVOLUCAO
+
+
 def envios_df() -> pd.DataFrame:
-    """DataFrame canônico de todos os envios (sem filtro de usuário), sem as bases inativas.
+    """DataFrame canônico de todos os envios (sem filtro de usuário), sem as bases inativas
+    e sem os gaylords/pallets das bases que recebem só sacas (de SO_SACAS_DESDE em diante).
 
     O resultado processado fica em cache (antes era recalculado em toda
     interação, várias vezes por página, sobre 100 mil+ linhas).
     """
     df = _envios_df_cache(data_extraction.versao("envios"))
-    inativas = bases_inativas()
-    if df.empty or not inativas:
+    if df.empty:
         return df
-    return df[~df["destino_norm"].isin(inativas)]
+    inativas = bases_inativas()
+    so_sacas = bases_so_sacas()
+    if not inativas and not so_sacas:
+        return df
+    fora = df["destino_norm"].isin(inativas)
+    if so_sacas:
+        fora |= (df["destino_norm"].isin(so_sacas) & df["tipo"].isin(TIPOS_SEM_SO_SACAS)
+                 & (df["mes"] >= SO_SACAS_DESDE))
+    return df[~fora]
 
 
 @st.cache_data(ttl=data_extraction.TTL_ENVIOS, show_spinner=False, max_entries=3)
