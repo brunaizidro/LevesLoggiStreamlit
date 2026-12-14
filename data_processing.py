@@ -152,6 +152,20 @@ def tipos_da_base(destino, mes: str | None = None) -> tuple[str, ...]:
     return TIPOS_DEVOLUCAO
 
 
+def envios_so_sacas_sistema(mes: str | None = None) -> pd.DataFrame:
+    """Gaylords e pallets que o sistema lançou para as bases "só sacas" e que o portal
+    deixou de considerar (número real da aba Envios, para auditoria do admin)."""
+    df = _envios_df_cache(data_extraction.versao("envios"))
+    so_sacas = bases_so_sacas()
+    if df.empty or not so_sacas:
+        return df.iloc[0:0]
+    m = (df["destino_norm"].isin(so_sacas) & df["tipo"].isin(TIPOS_SEM_SO_SACAS)
+         & (df["mes"] >= SO_SACAS_DESDE) & ~df["destino_norm"].isin(bases_inativas()))
+    if mes is not None:
+        m &= df["mes"] == str(mes)
+    return df[m]
+
+
 def envios_df() -> pd.DataFrame:
     """DataFrame canônico de todos os envios (sem filtro de usuário), sem as bases inativas
     e sem os gaylords/pallets das bases que recebem só sacas (de SO_SACAS_DESDE em diante).
