@@ -413,6 +413,7 @@ def enviar_email(
     imagens_inline: list[tuple[str, bytes, str]] | None = None,
     copia_fixa: bool = True,
     copias: list[str] | None = None,
+    outros_para: list[str] | None = None,
 ) -> tuple[bool, str]:
     """Envia HTML para a operação e sempre inclui materiais@loggi.com no CC e no envelope SMTP.
 
@@ -438,15 +439,18 @@ def enviar_email(
     nome_rem, end_rem = parseaddr(remetente)
     remetente = end_rem or remetente  # endereço puro para o envelope SMTP
     msg["From"] = formataddr((nome_rem or "Portal Leves · Loggi", remetente))
-    msg["To"] = destinatario
+    # `outros_para`: mais endereços no "Para" (ex.: chamado vai para o Leve e para Materiais,
+    # e o "Responder" do Gmail já inclui os dois).
+    para = list(dict.fromkeys([destinatario] + [str(e).strip() for e in (outros_para or []) if str(e).strip()]))
+    msg["To"] = ", ".join(para)
     cc = ([EMAIL_COPIA_FIXA] if copia_fixa else []) + [
         str(e).strip() for e in (copias or []) if str(e).strip()
     ]
-    cc = [e for e in dict.fromkeys(cc) if e.lower() != destinatario.lower()]
+    cc = [e for e in dict.fromkeys(cc) if e.lower() not in {p.lower() for p in para}]
     adicionais = list(dict.fromkeys(
         str(email).strip()
         for email in (destinatarios_adicionais or [])
-        if str(email).strip() and str(email).strip().lower() != destinatario.lower()
+        if str(email).strip() and str(email).strip().lower() not in {p.lower() for p in para}
         and str(email).strip().lower() not in {x.lower() for x in cc}
     ))
     if adicionais:
@@ -491,7 +495,7 @@ def enviar_email(
             msg.attach(parte)
 
     # O CC precisa estar também na lista de destinatários do SMTP.
-    destinatarios_smtp = [destinatario]
+    destinatarios_smtp = list(para)
     for email in adicionais:
         if email.lower() not in [d.lower() for d in destinatarios_smtp]:
             destinatarios_smtp.append(email)
@@ -571,17 +575,6 @@ def corpo_duvida(nome: str, email_remetente: str, mensagem: str, chamado: str, a
     nome_ex = _escape(nome or "(sem nome)")
     email_ex = _escape(email_remetente)
     anexos_nomes = anexos_nomes or []
-    # Botão "Responder ao Leve": o Gmail ignora o Reply-To em e-mails enviados pela própria
-    # conta (materiais@ é alias), então o mailto já abre com o Leve em Para e Materiais em Cc.
-    from urllib.parse import quote
-    assunto_resp = assunto if assunto.lower().startswith("re:") else f"Re: {assunto}" if assunto else f"Re: Chamado {chamado}"
-    mailto_resp = (f"mailto:{quote(email_remetente.strip(), safe='@')}"
-                   f"?cc={quote(EMAIL_COPIA_FIXA, safe='@')}&subject={quote(assunto_resp, safe='')}")
-    botao_resp = (f'<tr><td style="padding:20px 32px 0"><a href="{_escape(mailto_resp)}" '
-                  f'style="display:inline-block;background:{azul};color:#ffffff;text-decoration:none;font-size:14px;'
-                  f'font-weight:700;border-radius:10px;padding:11px 20px">&#9993;&#65039; Responder ao Leve</a>'
-                  f'<div style="font-size:12px;color:{texto2};margin-top:6px">Abre a resposta já com o e-mail do Leve e o de Materiais.</div></td></tr>')
-
     def linha_info(rotulo: str, valor: str) -> str:
         return (f'<tr><td style="padding:9px 0;border-bottom:1px solid {linha};font-size:11px;font-weight:700;'
                 f'color:#8a96aa;text-transform:uppercase;letter-spacing:.06em;width:120px;vertical-align:top">{rotulo}</td>'
@@ -622,12 +615,11 @@ def corpo_duvida(nome: str, email_remetente: str, mensagem: str, chamado: str, a
   <tr><td style="padding:18px 32px 4px">
     <span style="display:inline-block;background:#eaf3ff;color:{azul};border-radius:999px;padding:5px 12px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase">Novo chamado</span>
     <div style="font-size:24px;font-weight:800;color:{texto};margin:12px 0 4px;letter-spacing:-.3px">Chamado {chamado}</div>
-    <div style="font-size:14px;color:{texto2}">Dúvida enviada pelo Portal Leves. Use o botão <b>Responder ao Leve</b> para falar direto com o solicitante.</div>
+    <div style="font-size:14px;color:{texto2}">Dúvida enviada pelo Portal Leves. Chamado aberto pelo Portal Leves. O time de Materiais responde <b>neste mesmo e-mail</b> em até 24h úteis.</div>
   </td></tr>
   <tr><td style="padding:18px 32px 0">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0">{"".join(linha_info(r, v) for r, v in infos)}</table>
   </td></tr>
-  {botao_resp}
   <tr><td style="padding:22px 32px 0">
     <div style="font-size:11px;font-weight:700;color:#8a96aa;text-transform:uppercase;letter-spacing:.06em;margin-bottom:8px">Mensagem</div>
     <div style="background:#f7f9fc;border:1px solid {linha};border-left:4px solid {azul};border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.6;color:{texto};white-space:pre-wrap">{_escape(mensagem)}</div>
@@ -647,7 +639,7 @@ def corpo_duvida(nome: str, email_remetente: str, mensagem: str, chamado: str, a
         f"Base: {base or 'não identificada'}", *([f"Aberto pela: {origem}"] if origem else []),
         f"Aberto em: {aberto_em}", "", "Mensagem:", mensagem, "",
         *([f"Anexos: {', '.join(anexos_nomes)}", ""] if anexos_nomes else []),
-        f"Responder ao Leve: {email_remetente} (cc {EMAIL_COPIA_FIXA}). Prazo: até 24h úteis.",
+        "O time de Materiais responde neste mesmo e-mail em até 24h úteis.",
     ])
     return html, texto_puro
 
@@ -750,6 +742,8 @@ def enviar_duvida(nome: str, email_remetente: str, mensagem: str,
     logo = _logo_loggi()
     nomes_anexos = [a[0] for a in (anexos or [])]
 
+    estado = {"leve_no_para": False}
+
     def _enviar(chamado: str) -> tuple[bool, str]:
         # A busca do Gmail não diferencia maiúsculas: o filtro "[Dúvida Portal LEVES]" segue valendo.
         if str(origem).startswith("Contestação"):
@@ -763,12 +757,18 @@ def enviar_duvida(nome: str, email_remetente: str, mensagem: str,
             base=base, origem=origem, anexos_nomes=nomes_anexos,
             logo_src="cid:logo_loggi" if logo else "", assunto=assunto,
         )
-        # "Responder" no Gmail já vem com o Leve e a caixa de Materiais (sem precisar adicionar).
-        responder_para = ", ".join(dict.fromkeys(
-            e for e in (email_remetente.strip(), EMAIL_COPIA_FIXA) if e))
-        return enviar_email(destino, assunto, html, reply_to=responder_para, anexos=anexos,
-                            corpo_texto=texto, copias=copias,
-                            imagens_inline=[("logo_loggi", logo, "image/png")] if logo else None)
+        inline = [("logo_loggi", logo, "image/png")] if logo else None
+        # Um e-mail só, para o Leve e para Materiais: no Gmail a conversa é uma só e o
+        # "Responder" já traz os dois (o Gmail ignora o Reply-To nos e-mails enviados pela
+        # própria conta, e materiais@ é alias de quem responde).
+        ok, m = enviar_email(email_remetente, assunto, html, anexos=anexos, corpo_texto=texto,
+                             copias=copias, outros_para=[destino], imagens_inline=inline)
+        estado["leve_no_para"] = ok
+        if ok:
+            return ok, m
+        # E-mail do Leve recusado pelo servidor: o chamado vai só para Materiais (como antes).
+        return enviar_email(destino, assunto, html, reply_to=email_remetente, anexos=anexos,
+                            corpo_texto=texto, copias=copias, imagens_inline=inline)
 
     registro = {"data": f"{agora:%Y-%m-%d %H:%M:%S}", "nome": nome, "email": email_remetente,
                 "base": base, "origem": origem, "mensagem": mensagem[:2000],
@@ -776,11 +776,13 @@ def enviar_duvida(nome: str, email_remetente: str, mensagem: str,
     ok, msg, chamado = data_extraction.registrar_chamado(registro, _enviar)
     if not ok:
         return False, msg
-    # Confirmação para quem abriu: se falhar, o chamado já está aberto e registrado.
-    try:
-        enviar_confirmacao(email_remetente, nome, mensagem, chamado, aberto_em, nomes_anexos)
-    except Exception:  # noqa: BLE001
-        pass
+    # O Leve já recebeu o próprio chamado (está no "Para"). Só manda a confirmação à parte
+    # quando o chamado teve que ir só para Materiais.
+    if not estado["leve_no_para"]:
+        try:
+            enviar_confirmacao(email_remetente, nome, mensagem, chamado, aberto_em, nomes_anexos)
+        except Exception:  # noqa: BLE001
+            pass
     return True, chamado
 
 
