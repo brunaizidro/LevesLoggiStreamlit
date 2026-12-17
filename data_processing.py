@@ -120,11 +120,29 @@ BASES_INATIVAS_PADRAO = {"GWK"}
 
 
 def bases_inativas() -> set[str]:
+    """GWK + chave "bases_inativas" da Config + bases cujos usuários Leve estão todos
+    inativos (desativar o usuário em Bases e usuários tira a base do portal)."""
     try:
         extra = str(data_extraction.get_config().get("bases_inativas", "") or "")
     except Exception:  # noqa: BLE001
         extra = ""
-    return {_normalizar(b) for b in BASES_INATIVAS_PADRAO | set(extra.replace(";", ",").split(",")) if b.strip()}
+    fixas = {_normalizar(b) for b in BASES_INATIVAS_PADRAO | set(extra.replace(";", ",").split(",")) if b.strip()}
+    return fixas | _bases_com_usuarios_inativos()
+
+
+def _bases_com_usuarios_inativos() -> set[str]:
+    try:
+        usuarios = data_extraction.ler_usuarios()
+    except Exception:  # noqa: BLE001
+        return set()
+    ativo_por_base: dict[str, bool] = {}
+    for u in usuarios:
+        if str(u.get("perfil", "")).strip().lower() not in ("operacao", "operação", ""):
+            continue
+        b = _normalizar(u.get("destino", ""))
+        if b and b != "*":
+            ativo_por_base[b] = ativo_por_base.get(b, False) or bool(u.get("ativo"))
+    return {b for b, ativo in ativo_por_base.items() if not ativo}
 
 
 # Bases que recebem só sacas (aba "Auditoria G/P"): a partir desta competência os
