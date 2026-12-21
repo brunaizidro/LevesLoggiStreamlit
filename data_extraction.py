@@ -754,8 +754,10 @@ def limpar_cache(*abas: str):
     if alvos - {"envios", "chamados", "alertas", "emails"}:
         _ler_lote.clear()
     if not abas:
-        # "Atualizar dados": também reabre as abas (caso tenham sido recriadas).
+        # "Atualizar dados": também reabre as abas (caso tenham sido recriadas)
+        # e relê a aba Auditoria G/P (bases que recebem só sacas).
         _WS_CACHE.clear()
+        ler_bases_so_sacas.clear()
     for alvo in alvos:
         funcao = funcoes.get(alvo)
         if funcao is not None:
