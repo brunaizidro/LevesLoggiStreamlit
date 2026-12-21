@@ -999,8 +999,11 @@ def conciliacao(mes: str) -> pd.DataFrame:
     Em cache por (mês, versão das abas): Pendências chamava esta função 7
     vezes por interação (mês atual + evolução de 6 meses).
     """
+    # A chave inclui as bases "só sacas" e as inativas: mudar a aba Auditoria G/P ou
+    # inativar usuários refaz o cálculo na hora (sem esperar a aba Envios mudar).
     return _conciliacao_cache(
         mes, data_extraction.versao("envios", "devolucoes", "itens", "cobrancas")
+        + (tuple(sorted(bases_so_sacas())), tuple(sorted(bases_inativas())))
     )
 
 
